@@ -1,0 +1,48 @@
+name: East Fryeburg temperature maps
+
+on:
+  schedule:
+    - cron: "17 9 * * *"        # 09:17 UTC (~4:17 am EST): previous local day is complete
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Local (EST) day to analyse, YYYY-MM-DD. Blank = previous day."
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: temp-maps
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Build maps
+        env:
+          INPUT_DATE: ${{ github.event.inputs.date }}
+        run: python predict_live.py ${INPUT_DATE:+--date "$INPUT_DATE"}
+
+      - name: Commit results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs
+          if git diff --cached --quiet; then
+            echo "No changes"
+          else
+            git commit -m "Update temperature maps"
+            git pull --rebase
+            git push
+          fi
