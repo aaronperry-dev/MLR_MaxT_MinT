@@ -1,4 +1,4 @@
-name: East Fryeburg temperature maps
+name: East Fryeburg temperature map
 
 on:
   schedule:
@@ -8,12 +8,21 @@ on:
       date:
         description: "Local (EST) day to analyse, YYYY-MM-DD. Blank = previous day."
         required: false
+  push:                          # redeploy when you change the page, model or workflow
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "predict_live.py"
+      - "model.json"
+      - ".github/workflows/live-temp-map.yml"
 
 permissions:
-  contents: write
+  contents: write                # commit latest.json / history.csv
+  pages: write                   # deploy to GitHub Pages
+  id-token: write
 
 concurrency:
-  group: temp-maps
+  group: temp-map
   cancel-in-progress: false
 
 jobs:
@@ -29,20 +38,36 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      - name: Build maps
+      - name: Analyse IZG observations
         env:
           INPUT_DATE: ${{ github.event.inputs.date }}
         run: python predict_live.py ${INPUT_DATE:+--date "$INPUT_DATE"}
 
-      - name: Commit results
+      - name: Commit data (keeps history.csv)
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs
+          git add docs/data
           if git diff --cached --quiet; then
             echo "No changes"
           else
-            git commit -m "Update temperature maps"
+            git commit -m "Update temperature data"
             git pull --rebase
             git push
           fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
