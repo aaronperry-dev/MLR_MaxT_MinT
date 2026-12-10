@@ -24,6 +24,8 @@ covering the bounding box -71.207886,43.867238,-70.751953,44.164335 (about 36.5 
 and no server work is needed. Hover / tap for a cell value; the "What-if inputs" panel changes IZG temperature, wind, sky cover and
 diurnal range and re-colours instantly (warns outside the training range).
 
+Reference overlays (toggle in the layers control): Esri place names + state lines, Census TIGERweb counties, towns (county subdivisions) and incorporated places.
+
 Colour modes (all use the WPC ramp):
 - **1 F** (default): the ramp interpolated between 5 F bin centres, one colour per 1 F.
 - **5 F bins**: the literal WPC banding.
