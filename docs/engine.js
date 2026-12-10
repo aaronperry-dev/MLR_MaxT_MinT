@@ -1,4 +1,4 @@
-/* Model evaluation + colour ramp (no DOM; runs in browser and node). */
+/* Model evaluation, colour ramp and tile rendering (no DOM; runs in browser and node). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Engine = factory();
@@ -12,74 +12,115 @@
     '#73c373', '#a5d79c', '#d6ffbd', '#ffffb5', '#ffeb9c', '#ffcf73', '#ffae29', '#ff8e39', '#ff4d29', '#e71818'
   ];
   const RAMP = RAMP_HEX.map(h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16)));
-  const NB = RAMP.length;
-  const CENTERS = RAMP.map((_, k) => -42.5 + 5 * k);
+  const NB = RAMP.length, CENTERS = RAMP.map((_, k) => -42.5 + 5 * k);
+  const LUT_OFF = 80;                                   // lut index = floor(u) + 80  (u in deg F)
 
-  function binIndex(vF) {
-    return Math.min(NB - 1, Math.max(0, Math.floor((vF + 40) / 5) + 1));
-  }
-  function binLabel(k) {            // e.g. "35-40", "< -40", ">= 100"
+  function binIndex(vF) { return Math.min(NB - 1, Math.max(0, Math.floor((vF + 40) / 5) + 1)); }
+  function binLabel(k) {
     if (k === 0) return '< -40';
     if (k === NB - 1) return '≥ 100';
     return (-45 + 5 * k) + '–' + (-40 + 5 * k);
   }
-  function smoothRGB(vF) {          // same ramp, linearly interpolated between bin centres
+  function smoothRGB(vF) {          // the same ramp, linearly interpolated between bin centres
     if (vF <= CENTERS[0]) return RAMP[0];
     if (vF >= CENTERS[NB - 1]) return RAMP[NB - 1];
-    const k = Math.min(NB - 2, Math.floor((vF - CENTERS[0]) / 5));
-    const t = (vF - CENTERS[k]) / 5, a = RAMP[k], b = RAMP[k + 1];
+    const k = Math.min(NB - 2, Math.floor((vF - CENTERS[0]) / 5)), t = (vF - CENTERS[k]) / 5, a = RAMP[k], b = RAMP[k + 1];
     return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   }
-  function colorFor(vF, mode) { return mode === 'smooth' ? smoothRGB(vF) : RAMP[binIndex(vF)]; }
+  function pack(rgb, a) { return (((a << 24) | (Math.round(rgb[2]) << 16) | (Math.round(rgb[1]) << 8) | Math.round(rgb[0])) >>> 0); }
 
-  function decodeTerrain(buf, meta) {
-    const n = meta.rows * meta.cols, i16 = new Int16Array(buf), out = {};
-    meta.layers.forEach((L, k) => {
-      const a = new Float32Array(n);
-      for (let i = 0; i < n; i++) { const v = i16[k * n + i]; a[i] = v === meta.nodata ? NaN : v / L.scale; }
-      out[L.name] = a;
-    });
-    return out;
+  /* mode: 'step1' = ramp in 1 F steps | 'bins5' = literal WPC 5 F bins | 'stretch' = 1-step ramp on a stretched axis */
+  function makeLUT(mode, dimAlpha) {
+    const on = new Uint32Array(256), dim = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      const u = i - LUT_OFF + 0.5, rgb = mode === 'bins5' ? RAMP[binIndex(u)] : smoothRGB(u);
+      on[i] = pack(rgb, 255); dim[i] = pack(rgb, dimAlpha);
+    }
+    return { on: on, dim: dim };
   }
 
-  /* offset (deg C) of every cell relative to IZG:  intercept + sum(coef * product of terms) */
-  function offsetC(coef, terr, sc, n) {
-    const out = new Float32Array(n).fill(coef.intercept);
+  /* ---- terrain ---- */
+  function decodeZ(buf, rows, cols) {        // row-wise delta -> Int16 decimetres
+    const d = new Int16Array(buf), z = new Int16Array(rows * cols);
+    for (let r = 0; r < rows; r++) { let acc = 0; const o = r * cols; for (let c = 0; c < cols; c++) { acc += d[o + c]; z[o + c] = acc; } }
+    return z;
+  }
+
+  /* ---- model: polynomial in the two terrain predictors, regime terms folded into the coefficients ---- */
+  function compileModel(coef, sc) {
+    const C = new Float64Array(9);                              // index a*3 + b  <->  dz^a * dhand^b
     for (const k of Object.keys(coef)) {
-      if (k === 'intercept') continue;
-      let s = coef[k]; const arrs = [];
+      if (k === 'intercept') { C[0] += coef[k]; continue; }
+      let s = coef[k], a = 0, b = 0;
       for (const f of k.split(':')) {
-        if (Object.prototype.hasOwnProperty.call(terr, f)) arrs.push(terr[f]);
+        if (f === 'dz') a++; else if (f === 'dhand') b++;
         else if (Object.prototype.hasOwnProperty.call(sc, f)) s *= sc[f];
         else throw new Error('Model term not available in the browser: ' + f);
       }
-      if (arrs.length === 0) { for (let i = 0; i < n; i++) out[i] += s; }
-      else if (arrs.length === 1) { const a = arrs[0]; for (let i = 0; i < n; i++) out[i] += s * a[i]; }
-      else { for (let i = 0; i < n; i++) { let p = s; for (let j = 0; j < arrs.length; j++) p *= arrs[j][i]; out[i] += p; } }
+      if (a > 2 || b > 2) throw new Error('Unsupported model term: ' + k);
+      C[a * 3 + b] += s;
     }
-    return out;
+    return C;
   }
 
-  function tempF(off, refC, mask, n) {
-    const t = new Float32Array(n);
-    for (let i = 0; i < n; i++) t[i] = isNaN(mask[i]) ? NaN : (refC + off[i]) * 1.8 + 32;
-    return t;
+  /* everything a pixel needs. P: {rows, cols, z, hand, zScale, handStep, refZ, refHand, trainZ0, trainZ1, trainH} */
+  function cellValue(P, C, refC, idx) {
+    const zm = P.z[idx] / P.zScale, hm = P.hand[idx] * P.handStep;
+    const dz = (zm - P.refZ) / 100, dh = (hm - P.refHand) / 50, dz2 = dz * dz, dh2 = dh * dh;
+    const off = C[0] + C[1] * dh + C[2] * dh2 + dz * (C[3] + C[4] * dh + C[5] * dh2) + dz2 * (C[6] + C[7] * dh + C[8] * dh2);
+    return { vF: (refC + off) * 1.8 + 32, offC: off, zm: zm, hm: hm, inTrain: zm >= P.trainZ0 && zm <= P.trainZ1 && hm <= P.trainH };
   }
 
-  function fillRGBA(tF, mode, rgba) {
-    for (let i = 0; i < tF.length; i++) {
-      const v = tF[i], o = 4 * i;
-      if (v !== v) { rgba[o + 3] = 0; continue; }
-      const c = colorFor(v, mode);
-      rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = 255;
+  function tileIndices(z, x, y, size, meta) {
+    const n = size * Math.pow(2, z), rowIdx = new Int32Array(size), colIdx = new Int32Array(size);
+    const S = meta.bounds[0][0], W = meta.bounds[0][1], N = meta.bounds[1][0];
+    for (let i = 0; i < size; i++) {
+      const ty = (y * size + i + 0.5) / n, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * ty))) * 180 / Math.PI;
+      const r = Math.floor((N - lat) / meta.dlat); rowIdx[i] = (r < 0 || r >= meta.rows) ? -1 : r;
+      const lon = (x * size + i + 0.5) / n * 360 - 180, c = Math.floor((lon - W) / meta.dlon); colIdx[i] = (c < 0 || c >= meta.cols) ? -1 : c;
+    }
+    return { rowIdx: rowIdx, colIdx: colIdx };
+  }
+
+  /* fill a size*size Uint32 buffer (ABGR) for one map tile */
+  function renderTile(buf, ti, P, C, refC, mean, k, lut, dim) {
+    const size = ti.rowIdx.length, cols = P.cols;
+    const z = P.z, hand = P.hand, zs = P.zScale, hs = P.handStep, rz = P.refZ, rh = P.refHand, z0 = P.trainZ0, z1 = P.trainZ1, th = P.trainH;
+    const c0 = C[0], c1 = C[1], c2 = C[2], c3 = C[3], c4 = C[4], c5 = C[5], c6 = C[6], c7 = C[7], c8 = C[8];
+    let p = 0;
+    for (let i = 0; i < size; i++) {
+      const r = ti.rowIdx[i];
+      for (let j = 0; j < size; j++, p++) {
+        const c = ti.colIdx[j];
+        if (r < 0 || c < 0) { buf[p] = 0; continue; }
+        const idx = r * cols + c, zm = z[idx] / zs, hm = hand[idx] * hs;
+        const dz = (zm - rz) / 100, dh = (hm - rh) / 50, dz2 = dz * dz, dh2 = dh * dh;
+        const off = c0 + c1 * dh + c2 * dh2 + dz * (c3 + c4 * dh + c5 * dh2) + dz2 * (c6 + c7 * dh + c8 * dh2);
+        const v = (refC + off) * 1.8 + 32, u = mean + (v - mean) * k;
+        let li = Math.floor(u) + LUT_OFF; li = li < 0 ? 0 : (li > 255 ? 255 : li);
+        buf[p] = (dim && !(zm >= z0 && zm <= z1 && hm <= th)) ? lut.dim[li] : lut.on[li];
+      }
     }
   }
 
-  function stats(t) {
-    let mn = Infinity, mx = -Infinity, s = 0, c = 0;
-    for (let i = 0; i < t.length; i++) { const v = t[i]; if (v === v) { if (v < mn) mn = v; if (v > mx) mx = v; s += v; c++; } }
-    return { min: mn, max: mx, mean: s / c };
+  /* mean and robust (p1/p99) range over the domain, sampled every `stride` cells, using terrain inside the training range */
+  function areaStats(P, C, refC, stride) {
+    const NBIN = 4000, LO = -60, STEP = 0.05, h = new Int32Array(NBIN);
+    for (let pass = 0; pass < 2; pass++) {
+      let sum = 0, cnt = 0; h.fill(0);
+      for (let r = 0; r < P.rows; r += stride) for (let c = 0; c < P.cols; c += stride) {
+        const o = cellValue(P, C, refC, r * P.cols + c);
+        if (pass === 0 && !o.inTrain) continue;
+        sum += o.vF; cnt++;
+        let b = Math.floor((o.vF - LO) / STEP); b = b < 0 ? 0 : (b >= NBIN ? NBIN - 1 : b); h[b]++;
+      }
+      if (cnt > 0) {
+        const q = f => { let a = 0; const t = f * cnt; for (let b = 0; b < NBIN; b++) { a += h[b]; if (a >= t) return LO + b * STEP; } return LO + NBIN * STEP; };
+        return { mean: sum / cnt, lo: q(0.01), hi: q(0.99), n: cnt };
+      }
+    }
+    return { mean: 32, lo: 32, hi: 33, n: 0 };
   }
 
-  return { RAMP, RAMP_HEX, NB, binIndex, binLabel, colorFor, decodeTerrain, offsetC, tempF, fillRGBA, stats };
+  return { RAMP, RAMP_HEX, NB, LUT_OFF, binIndex, binLabel, smoothRGB, makeLUT, decodeZ, compileModel, cellValue, tileIndices, renderTile, areaStats };
 });
