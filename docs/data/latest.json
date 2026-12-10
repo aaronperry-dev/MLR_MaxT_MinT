@@ -1,0 +1,99 @@
+{
+ "date": "2026-12-09",
+ "generated_utc": "2026-12-10 23:20Z",
+ "doy": 343,
+ "izg": {
+  "tmax_c": 7.22,
+  "tmax_f": 45.0,
+  "tmin_c": 1.67,
+  "tmin_f": 35.0
+ },
+ "inputs": {
+  "dtr_c": 13.33,
+  "dtr_source": "iem_daily",
+  "tmax": {
+   "wind_kt": 4.7,
+   "clear_frac": 0.5
+  },
+  "tmin": {
+   "wind_kt": 3.8,
+   "clear_frac": 0.0
+  }
+ },
+ "tmax": {
+  "status": "ok",
+  "offset_c": {
+   "mean": -0.49,
+   "min": -1.08,
+   "max": -0.39
+  },
+  "temp_f": {
+   "mean": 44.1,
+   "min": 43.1,
+   "max": 44.3
+  },
+  "typical_error_f": 2.5
+ },
+ "tmin": {
+  "status": "ok",
+  "offset_c": {
+   "mean": -0.19,
+   "min": -0.32,
+   "max": -0.02
+  },
+  "temp_f": {
+   "mean": 34.7,
+   "min": 34.4,
+   "max": 35.0
+  },
+  "typical_error_f": 3.0
+ },
+ "model": {
+  "tmax": {
+   "coef": {
+    "intercept": -0.2411,
+    "dz": -0.2315,
+    "wnd": 0.0261,
+    "dz:wnd": -0.515,
+    "clr": -0.5197,
+    "s1": 0.2298
+   },
+   "rmse_c": 1.4059929702440255
+  },
+  "tmin": {
+   "coef": {
+    "intercept": 0.346,
+    "wnd": -2.5396,
+    "dhand": 0.3121,
+    "dtr": 0.8802,
+    "dhand:dtr": 0.5489,
+    "c1": 1.2045,
+    "dz": -0.8046,
+    "clr": 1.3689,
+    "dz:clr": 0.7475
+   },
+   "rmse_c": 1.677140049483813
+  }
+ },
+ "training_range": {
+  "wind_kt": {
+   "tmax": [
+    0.6,
+    10.5
+   ],
+   "tmin": [
+    0.0,
+    7.6
+   ]
+  },
+  "dtr_c": [
+   5.0,
+   25.0
+  ]
+ },
+ "notes": [
+  "Terrain-adjusted estimate relative to IZG, not a measurement.",
+  "Windows are UTC-hour window extremes, not calendar-day extremes.",
+  "Trained on 16 MADIS stations, 48 days (Dec 2025 - Nov 2026), leave-one-station-out validated."
+ ]
+}

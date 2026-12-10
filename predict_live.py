@@ -123,8 +123,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", help="local (EST) day to analyse, YYYY-MM-DD; default = previous completed day")
     ap.add_argument("--outdir", default=str(ROOT / "docs"))
+    ap.add_argument("--plots", action="store_true", help="also write static JPEG maps (off by default; the web map renders in the browser)")
     a = ap.parse_args()
-    out = Path(a.outdir); out.mkdir(parents=True, exist_ok=True)
+    out = Path(a.outdir) / "data"; out.mkdir(parents=True, exist_ok=True)
     if a.date:
         day = dt.datetime.strptime(a.date, "%Y-%m-%d").date()
     else:
@@ -141,7 +142,9 @@ def main():
     dtr_c, dtr_src = local_day_dtr_c(o, day)
     doy = day.timetuple().tm_yday
     res = dict(date=day.isoformat(), generated_utc=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%MZ"),
-               izg={}, inputs={"dtr_c": round(dtr_c, 2), "dtr_source": dtr_src}, tmax=None, tmin=None)
+               doy=doy, izg={}, inputs={"dtr_c": round(dtr_c, 2), "dtr_source": dtr_src}, tmax=None, tmin=None,
+               model={t: dict(coef=model[t]["coef"], rmse_c=model[t]["rmse_c"]) for t in ("tmax", "tmin")},
+               training_range=dict(wind_kt=dict(tmax=[0.6, 10.5], tmin=[0.0, 7.6]), dtr_c=[5.0, 25.0]))
     for tgt, hours, fn in (("tmax", TMAX_HOURS, "max"), ("tmin", TMIN_HOURS, "min")):
         t_ref = window_extreme(o, hours, fn, MIN_HRS[tgt])
         wind, clr = regime(o, tgt)
@@ -159,9 +162,10 @@ def main():
                         temp_f=dict(mean=round(float(field_f.mean()), 1), min=round(float(field_f.min()), 1), max=round(float(field_f.max()), 1)),
                         typical_error_f=round(rm_f, 1))
         name = "Tmax (16–22Z window)" if tgt == "tmax" else "Tmin (08–12Z window)"
-        draw(tgt, field_f, st["z"], ext, f"East Fryeburg, ME — estimated {name}, {day:%b %d %Y}",
-             f"IZG {t_ref*1.8+32:.1f}°F + terrain/regime offset  |  typical error ±{rm_f:.1f}°F (RMSE)  |  wind {wind:.1f} kt, clear {clr:.0%}",
-             out / f"{tgt}.jpg", izg_xy)
+        if a.plots:
+          draw(tgt, field_f, st["z"], ext, f"East Fryeburg, ME — estimated {name}, {day:%b %d %Y}",
+               f"IZG {t_ref*1.8+32:.1f}°F + terrain/regime offset  |  typical error ±{rm_f:.1f}°F (RMSE)  |  wind {wind:.1f} kt, clear {clr:.0%}",
+               out / f"{tgt}.jpg", izg_xy)
     res["notes"] = ["Terrain-adjusted estimate relative to IZG, not a measurement.",
                     "Windows are UTC-hour window extremes, not calendar-day extremes.",
                     "Trained on 16 MADIS stations, 48 days (Dec 2025 - Nov 2026), leave-one-station-out validated."]

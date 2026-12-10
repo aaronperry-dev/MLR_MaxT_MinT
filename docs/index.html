@@ -4,52 +4,50 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>East Fryeburg terrain-adjusted temperatures</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-  :root { color-scheme: light dark; --bg:#fafaf8; --fg:#1d1d1b; --mut:#6b6b66; --card:#fff; --line:#dcdcd6; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ececea; --mut:#9a9a94; --card:#1f1f1d; --line:#35352f; } }
-  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui,sans-serif; }
-  main { max-width:980px; margin:0 auto; padding:20px 16px 40px; }
-  h1 { font-size:1.35rem; margin:0 0 4px; } .sub { color:var(--mut); margin:0 0 18px; font-size:.92rem; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; }
-  .card img { width:100%; height:auto; border-radius:6px; display:block; }
-  .stats { display:flex; flex-wrap:wrap; gap:6px 18px; margin:0 0 10px; font-size:.95rem; }
-  .stats b { font-variant-numeric:tabular-nums; } .k { color:var(--mut); }
-  .warn { color:#b45309; } .notes { color:var(--mut); font-size:.85rem; margin-top:16px; }
-  footer { color:var(--mut); font-size:.82rem; margin-top:22px; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; height: 100dvh; font: 14px/1.4 system-ui, sans-serif; color: #1d1d1b; background: #fafaf8; }
+  header { padding: 8px 12px; border-bottom: 1px solid #d8d8d2; }
+  h1 { font-size: 1rem; margin: 0 0 2px; }
+  #sub { font-size: .78rem; color: #55554f; }
+  #map { flex: 1; min-height: 0; }
+  /* draw each 10 m grid cell as a crisp block: no smoothing */
+  .pix { image-rendering: -moz-crisp-edges; image-rendering: crisp-edges; image-rendering: pixelated; }
+  .box { background: rgba(255,255,255,.93); padding: 6px 8px; border-radius: 6px; box-shadow: 0 1px 5px rgba(0,0,0,.3); font-size: 12px; color: #111; }
+  #readout { max-width: 230px; min-height: 2.4em; }
+  .panel { width: 205px; }
+  .panel .row { margin: 3px 0; } .panel .seg label { margin-right: 10px; white-space: nowrap; }
+  .panel small { color: #666; }
+  .panel details { margin-top: 4px; } .panel summary { cursor: pointer; }
+  .panel details label { display: block; margin-top: 4px; }
+  .panel details label b { float: right; font-weight: 600; }
+  .panel input[type=range] { width: 100%; margin: 0; }
+  .panel button { margin-top: 6px; }
+  #warn { color: #b45309; margin-top: 4px; }
+  .legend .lt { font-weight: 600; margin-bottom: 3px; }
+  .legend .lr { display: flex; align-items: center; height: 14px; color: #444; }
+  .legend .lr.on { color: #000; font-weight: 600; }
+  .legend .lr i { display: inline-block; width: 22px; height: 12px; margin-right: 6px; border: 1px solid rgba(0,0,0,.35); }
+  .legend .lf { display: block; margin-top: 4px; color: #555; }
+  .legend.compact { font-size: 10px; padding: 4px 6px; }
+  @media (max-width: 700px) {
+    .leaflet-bottom.leaflet-left .panel { margin-bottom: 34px; }      /* keep clear of the wrapped attribution strip */
+    .leaflet-control-attribution { font-size: 9px; max-width: 78vw; }
+    #readout { max-width: 170px; font-size: 11px; }
+  }
+  footer { font-size: .72rem; color: #66665f; padding: 3px 12px; border-top: 1px solid #d8d8d2; }
 </style>
 </head>
 <body>
-<main>
-  <h1>East Fryeburg, ME — terrain-adjusted temperatures</h1>
-  <p class="sub" id="sub">Loading…</p>
-  <div class="grid" id="grid"></div>
-  <p class="notes" id="notes"></p>
-  <footer>Data compiled and map created by Aaron Perry (aaronperry-dev.github.io)</footer>
-</main>
-<script>
-fetch('latest.json', {cache:'no-store'}).then(r => r.json()).then(d => {
-  document.getElementById('sub').textContent =
-    `Analysis for ${d.date} (local day) · IZG diurnal range ${d.inputs.dtr_c} °C · updated ${d.generated_utc}`;
-  const grid = document.getElementById('grid');
-  [['tmax','Tmax (16–22Z window)'], ['tmin','Tmin (08–12Z window)']].forEach(([k, label]) => {
-    const t = d[k], i = d.inputs[k], card = document.createElement('div'); card.className = 'card';
-    if (!t || t.status !== 'ok') {
-      card.innerHTML = `<h2>${label}</h2><p class="warn">Not enough IZG observations in this window.</p>`;
-    } else {
-      card.innerHTML = `<h2 style="font-size:1.05rem;margin:0 0 6px">${label}</h2>
-        <div class="stats">
-          <span><span class="k">IZG</span> <b>${d.izg[k+'_f']}°F</b></span>
-          <span><span class="k">area</span> <b>${t.temp_f.min}–${t.temp_f.max}°F</b></span>
-          <span><span class="k">typical error</span> <b>±${t.typical_error_f}°F</b></span>
-          <span><span class="k">wind</span> <b>${i.wind_kt} kt</b></span>
-          <span><span class="k">clear</span> <b>${Math.round(i.clear_frac*100)}%</b></span>
-        </div><img alt="${label} map" src="${k}.jpg?v=${encodeURIComponent(d.generated_utc)}">`;
-    }
-    grid.appendChild(card);
-  });
-  document.getElementById('notes').textContent = (d.notes || []).join(' ');
-}).catch(() => { document.getElementById('sub').textContent = 'No data yet — run the workflow once.'; });
-</script>
+  <header>
+    <h1>East Fryeburg, ME — terrain-adjusted Tmax / Tmin (10 m USGS 3DEP grid)</h1>
+    <div id="sub">Loading…</div>
+  </header>
+  <div id="map"></div>
+  <footer>Terrain-adjusted estimate relative to the Fryeburg airport (IZG) station — not a measurement. Windows are UTC-hour window extremes. Data compiled and map created by Aaron Perry (aaronperry-dev.github.io)</footer>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

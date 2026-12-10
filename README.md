@@ -1,24 +1,33 @@
-# East Fryeburg terrain-adjusted temperature maps (GitHub Actions + Pages)
+# East Fryeburg terrain-adjusted temperature map (GitHub Actions + Pages)
 
-Every morning (09:17 UTC) the workflow analyses the **previous completed local day**:
+Interactive Leaflet map (pan/zoom, OpenStreetMap / USGS Topo / Esri satellite / OpenTopoMap basemaps) with the
+terrain-adjusted Tmax / Tmin field on top, drawn as unsmoothed 10 m grid cells in the WPC temperature colour ramp.
 
-1. Pulls Fryeburg airport (IZG) observations from the Iowa Environmental Mesonet.
-2. Computes the same inputs used in training: IZG Tmax (16-22Z window) / Tmin (08-12Z window), mean wind and
-   clear-sky fraction in the regime windows, and the day's diurnal range.
-3. Applies the fitted regression (`model.json`) to the precomputed 10 m USGS 3DEP terrain grids
-   (`static/study_features.npz`, 600 x 600 cells = 6 km x 6 km around 44.01 N, 70.93 W).
-4. Writes `docs/tmax.jpg`, `docs/tmin.jpg`, `docs/latest.json`, `docs/history.csv` and commits them.
+## One-time setup
+1. Push this folder to `main`.
+2. **Settings > Pages > Build and deployment > Source: "GitHub Actions"**  (not "Deploy from a branch").
+3. Settings > Actions > General > Workflow permissions: **Read and write**.
+4. Actions tab > "East Fryeburg temperature map" > Run workflow (or just push; changes under `docs/` redeploy automatically).
 
-## Setup
-1. Create a GitHub repo and push this folder to `main`.
-2. Settings > Pages > Deploy from branch > `main` / `/docs`.
-3. Actions tab > "East Fryeburg temperature maps" > Run workflow (optionally enter a date, e.g. 2026-12-08).
-   After that it runs daily. (Settings > Actions > General: allow read & write permissions for the workflow token.)
+Site URL: `https://<user>.github.io/<repo>/`  (e.g. https://aaronperry-dev.github.io/MLR_MaxT_MinT/)
+
+## What runs
+`build` job (daily 09:17 UTC, on manual run, and on push): `predict_live.py` pulls Fryeburg airport (IZG) observations from the
+Iowa Environmental Mesonet for the previous completed local day, writes `docs/data/latest.json` (inputs + fitted coefficients) and
+appends `docs/data/history.csv`, commits them, and uploads `docs/` as the Pages artifact.
+`deploy` job: publishes that artifact with `actions/deploy-pages`.
+
+## In the browser
+`engine.js` evaluates the regression per cell from `docs/data/terrain.bin` (10 m-resolution dz and height-above-local-low grids,
+resampled to lat/lon, 640 x 640 cells over ~6 km) and `latest.json`. Hover / tap for a cell value; the "What-if inputs" panel
+lets you change IZG temperature, wind, sky cover and diurnal range and re-colours instantly (warns outside the training range).
+"Smooth" interpolates the WPC colours between bin centres; "5 °F bins" is the literal WPC banding (terrain differences are
+usually smaller than one 5 °F bin, so that view is often a single colour).
 
 ## Notes / limits
-- Output is a terrain-adjusted *estimate relative to IZG*, with typical error about +/-2.5 F (Tmax) and +/-3.0 F (Tmin).
-- It is an after-the-day analysis. Tmin uses the whole day's diurnal range, so a true forecast would need forecast
-  inputs (e.g. NWS gridded forecast for IZG) in place of observed ones.
-- Straight-edged patches in the maps come from the square-window "height above local low" predictor, which the model was trained with.
-- Training project (stations, MADIS download, fitting): see `fryeburg_temp_model.zip`. To retrain, replace `model.json`.
-- Keep the regime inputs inside the training range (night wind <= ~7 kt, day wind <= ~10 kt, IZG diurnal range 5-25 C).
+- Terrain-adjusted *estimate relative to IZG*, typical error about +/-2.5 F (Tmax) and +/-3.0 F (Tmin). Not a measurement.
+- After-the-day analysis; a true forecast needs forecast IZG inputs (e.g. NWS gridded forecast) in place of observations.
+- Straight-edged patches come from the square-window "height above local low" predictor the model was trained with.
+- Terrain grids: `tools/build_terrain_web.py` (needs numpy, scipy, pyproj) rebuilds `docs/data/terrain.*` from `static/study_features.npz`.
+  Training project (stations, fitting): see `fryeburg_temp_model.zip`. To retrain, replace `model.json`; if the new model uses
+  terrain terms other than `dz` / `dhand`, add those grids to `tools/build_terrain_web.py` (LAYERS) or the page will report the missing term.
