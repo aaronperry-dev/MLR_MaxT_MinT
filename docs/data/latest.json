@@ -1,6 +1,6 @@
 {
  "date": "2026-12-09",
- "generated_utc": "2026-12-11 00:44Z",
+ "generated_utc": "2026-12-11 01:17Z",
  "doy": 343,
  "izg": {
   "tmax_c": 7.22,
@@ -111,15 +111,6 @@
    5.0,
    25.0
   ]
- },
- "forecast": {
-  "date": "2026-12-10",
-  "valid": "2026-12-10 12Z",
-  "maxt_f": 40.7,
-  "izg_tmax_f": 41.9,
-  "rmse_f": 5.3,
-  "wind_kt": 4.5,
-  "clear_frac": 0.75
  },
  "sounding": {
   "station": "KGYX",
