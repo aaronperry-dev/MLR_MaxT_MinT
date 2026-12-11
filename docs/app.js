@@ -211,6 +211,7 @@
         '<div class="row">Color contrast <b id="v_ct">×2.0</b><input id="ct" type="range" min="1" max="8" step="0.5" value="2"></div>' +
         '<div class="row"><label><input type="checkbox" id="dim"> Fade terrain above 1,919 ft (beyond the training stations)</label></div>' +
         '<div id="areaRange" class="row"></div>' +
+        (latest.forecast ? '<div id="fc" class="row"><b>Sounding forecast (' + latest.forecast.date + ')</b><br>Gray 12Z MaxT ' + latest.forecast.maxt_f + ' \u00b0F \u2192 airport Tmax \u2248 ' + latest.forecast.izg_tmax_f + ' \u00b0F (typical error \u00b1' + latest.forecast.rmse_f + ' \u00b0F, larger than the analysis)<br><button id="applyfc" type="button">Show this forecast on the Tmax map</button></div>' : '') + 
         '<details><summary>What-if inputs</summary>' + wi('tmax') + wi('tmin') +
         '<label>IZG day range <b id="v_dtr"></b><input id="s_dtr" type="range" min="9" max="108" step="1"></label>' +
         '<button id="reset" type="button">Reset to latest</button></details>' +
@@ -244,8 +245,13 @@
     $('#op').addEventListener('input', function (e) { state.opacity = e.target.value / 100; prods.forEach(function (p) { p.grid.setOpacity(state.opacity); }); });
     $('#ct').addEventListener('input', function (e) { state.contrast = parseFloat(e.target.value); $('#v_ct').textContent = '×' + state.contrast.toFixed(1); schedule(); });
     $('#dim').addEventListener('change', function (e) { state.dim = e.target.checked; prods.forEach(function (p) { p.grid.redraw(); }); });
-    $('#reset').addEventListener('click', function () { state.dtrF = defaults.dtrF; state.tmax = Object.assign({}, defaults.tmax); state.tmin = Object.assign({}, defaults.tmin); syncSliders(); recompute(); });
+    $('#reset').addEventListener('click', function () { A.title.innerHTML = '<b>Maximum temperature</b> \u00b7 Tmax (' + WIN.tmax + ')'; state.dtrF = defaults.dtrF; state.tmax = Object.assign({}, defaults.tmax); state.tmin = Object.assign({}, defaults.tmin); syncSliders(); recompute(); });
 
+    if (latest.forecast) $('#applyfc').addEventListener('click', function () {
+      const f = latest.forecast; state.tmax.izgF = f.izg_tmax_f; state.tmax.wind = f.wind_kt; state.tmax.clr = f.clear_frac;
+      A.title.innerHTML = '<b>Maximum temperature</b> \u00b7 Tmax FORECAST for ' + f.date + ' (from Gray 12Z sounding, \u00b1' + f.rmse_f + ' \u00b0F)';
+      syncSliders(); recompute();
+    });
     syncSliders(); recompute();
     if (window.innerWidth < 800) $('#legend').classList.add('compact');
     window.addEventListener('resize', function () { prods.forEach(function (p) { p.map.invalidateSize(); }); });

@@ -98,9 +98,41 @@ def fetch_sounding(day):
         return None
 
 
+MAXT_CAL = (22.7977, 0.6864, -2.4786, -10.3861)     # IZG window Tmax (F) = c0 + c1*MaxT_F + c2*sin + c3*cos (fit on the 48 training days; leave-one-day-out RMSE 5.3 F)
+FC_WIND_KT, FC_CLEAR = 4.5, 0.75                    # training medians, used for the regime terms of a sounding-only forecast
+
+
+def sounding_maxt_f(prof):
+    """SPC/SHARPpy 'MaxT': mean potential temperature of the lowest 100 hPa brought dry-adiabatically to the surface, +2 F."""
+    import numpy as np
+    p = prof.sort_values("pres", ascending=False).drop_duplicates("pres"); ps = float(p.pres.iloc[0]); pp = np.arange(ps, ps - 100.01, -2.0)
+    t = np.interp(pp[::-1], p.pres.values[::-1], p.tmpc.values[::-1])[::-1] + 273.15
+    return float((t * (1000 / pp) ** 0.2857).mean() * (ps / 1000) ** 0.2857 - 273.15) * 1.8 + 32 + 2
+
+
+def fetch_forecast(fday):
+    """Sounding-only Tmax reference for UTC day `fday`: calibrated MaxT from that day's 12Z KGYX radiosonde. None if not yet launched."""
+    import numpy as np
+    try:
+        r = get("https://mesonet.agron.iastate.edu/json/raob.py", params=dict(ts=fday.strftime("%Y%m%d") + "1200", station="KGYX"))
+        pr = r.json()["profiles"]
+        if not pr:
+            return None
+        prof = pd.DataFrame(pr[0]["profile"]).dropna(subset=["pres", "tmpc"])
+        if len(prof) < 15:
+            return None
+        mx = sounding_maxt_f(prof); doy = fday.timetuple().tm_yday
+        c = MAXT_CAL; f = c[0] + c[1] * mx + c[2] * np.sin(2 * np.pi * doy / 365.25) + c[3] * np.cos(2 * np.pi * doy / 365.25)
+        return dict(date=fday.isoformat(), valid=fday.strftime("%Y-%m-%d") + " 12Z", maxt_f=round(mx, 1), izg_tmax_f=round(float(f), 1), rmse_f=5.3, wind_kt=FC_WIND_KT, clear_frac=FC_CLEAR)
+    except Exception as e:
+        print("forecast unavailable:", e)
+        return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", help="local (EST) day to analyse, YYYY-MM-DD; default = previous completed day")
+    ap.add_argument("--forecast-date", help="UTC day whose 12Z sounding drives the Tmax forecast (default: today, only after 13Z)")
     ap.add_argument("--outdir", default=str(ROOT / "docs"))
     a = ap.parse_args()
     out = Path(a.outdir) / "data"
@@ -127,6 +159,11 @@ def main():
         res["izg"][tgt + "_c"] = round(t_ref, 2)
         res["izg"][tgt + "_f"] = round(t_ref * 1.8 + 32, 1)
         res[tgt] = dict(status="ok", typical_error_f=round(model[tgt]["rmse_c"] * 1.8, 1))
+    now = dt.datetime.now(dt.timezone.utc)
+    fday = dt.datetime.strptime(a.forecast_date, "%Y-%m-%d").date() if a.forecast_date else (now.date() if now.hour >= 13 else None)
+    fc = fetch_forecast(fday) if fday else None
+    if fc:
+        res["forecast"] = fc
     snd = fetch_sounding(day)
     if snd:
         res["sounding"] = snd

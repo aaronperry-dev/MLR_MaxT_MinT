@@ -54,6 +54,13 @@ workflow with "rebuild_roads" ticked), then commits them. The page draws them wi
 ## High-elevation Tmin and the Gray (GYX) radiosonde
 `predict_live.py` also reads the 12Z KGYX sounding of the analysis day from the IEM RAOB archive and writes a free-air temperature-offset table (vs the IZG ground level, every 50 m) into `latest.json`.
 In the page, Tmin above 1,919 ft (the top of the training stations) is blended from 0 % to 100 % sounding between 1,919 ft and 3,280 ft; Tmax uses the regression alone.
-Why: with 48 sounding-days, soundings did not improve the valley/low-hill fit (Tmax RMSE 1.49 -> 1.45 \u00b0C, Tmin unchanged, nested leave-one-station-out), but at Mount Washington the Tmin bias fell from +7.7 to +0.2 \u00b0C
-(RMSE 9.3 -> 4.8 \u00b0C). If the sounding cannot be fetched the page silently falls back to the regression.
+Why: with 48 sounding-days, soundings did not improve the valley/low-hill fit (Tmax RMSE 1.49 -> 1.45 °C, Tmin unchanged, nested leave-one-station-out), but at Mount Washington the Tmin bias fell from +7.7 to +0.2 °C
+(RMSE 9.3 -> 4.8 °C). If the sounding cannot be fetched the page silently falls back to the regression.
 Defaults: USGS Topo basemap, color contrast x2.
+
+## Sounding MaxT forecast (optional)
+A second scheduled run (14:25 UTC, after the 12Z Gray sounding) computes the SPC/SHARPpy-style MaxT from the radiosonde, calibrates it to the airport window Tmax
+(MaxT is ~8 °F low in winter; calibration includes a seasonal term; leave-one-day-out error 5.3 °F) and stores it in `latest.json`.
+The panel's "Show this forecast on the Tmax map" button feeds that value, with median wind/sky, into the Tmax model.
+Expected site error is about 5.7 °F, versus 2.7 °F for the analysis with the airport observation; adding MaxT to the analysis gains only about 1 %.
+Test scripts: `tools/raob_test.py`, `tools/blend_test.py`.
