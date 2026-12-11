@@ -1,6 +1,6 @@
 {
  "date": "2026-12-09",
- "generated_utc": "2026-12-10 23:48Z",
+ "generated_utc": "2026-12-11 00:03Z",
  "doy": 343,
  "izg": {
   "tmax_c": 7.22,
@@ -22,37 +22,40 @@
  },
  "tmax": {
   "status": "ok",
-  "typical_error_f": 2.5
+  "typical_error_f": 2.7
  },
  "tmin": {
   "status": "ok",
-  "typical_error_f": 3.0
+  "typical_error_f": 3.5
  },
  "model": {
   "tmax": {
    "coef": {
-    "intercept": -0.2411,
-    "dz": -0.2315,
-    "wnd": 0.0261,
-    "dz:wnd": -0.515,
-    "clr": -0.5197,
-    "s1": 0.2298
+    "intercept": -0.2082,
+    "dz": 0.0629,
+    "wnd": 0.0032,
+    "dz:wnd": -0.6218,
+    "clr": -0.6747,
+    "dz:clr": -0.5756,
+    "dtr": 0.1754,
+    "dz:dtr": 0.1943,
+    "s1": 0.2629
    },
-   "rmse_c": 1.4059929702440255
+   "rmse_c": 1.489
   },
   "tmin": {
    "coef": {
-    "intercept": 0.346,
-    "wnd": -2.5396,
-    "dhand": 0.3121,
-    "dtr": 0.8802,
-    "dhand:dtr": 0.5489,
-    "c1": 1.2045,
-    "dz": -0.8046,
-    "clr": 1.3689,
-    "dz:clr": 0.7475
+    "intercept": 0.0755,
+    "dhand": 1.0263,
+    "wnd": -2.773,
+    "dhand:wnd": -0.868,
+    "dz": -0.5836,
+    "dtr": 0.5885,
+    "dz:dtr": 0.4399,
+    "c1": 1.5218,
+    "clr": 2.2095
    },
-   "rmse_c": 1.677140049483813
+   "rmse_c": 1.924
   }
  },
  "training_range": {
@@ -74,6 +77,6 @@
  "notes": [
   "Terrain-adjusted estimate relative to IZG, not a measurement.",
   "Windows are UTC-hour window extremes, not calendar-day extremes.",
-  "Trained on 16 MADIS stations, 48 days (Dec 2025 - Nov 2026), leave-one-station-out validated."
+  "Trained on 24 MADIS stations (82-580 m), 48 days (Dec 2025 - Nov 2026), leave-one-station-out validated; checked independently at 800-1910 m."
  ]
 }

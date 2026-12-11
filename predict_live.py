@@ -108,7 +108,7 @@ def main():
         res[tgt] = dict(status="ok", typical_error_f=round(model[tgt]["rmse_c"] * 1.8, 1))
     res["notes"] = ["Terrain-adjusted estimate relative to IZG, not a measurement.",
                     "Windows are UTC-hour window extremes, not calendar-day extremes.",
-                    "Trained on 16 MADIS stations, 48 days (Dec 2025 - Nov 2026), leave-one-station-out validated."]
+                    "Trained on 24 MADIS stations (82-580 m), 48 days (Dec 2025 - Nov 2026), leave-one-station-out validated; checked independently at 800-1910 m."]
     json.dump(res, open(out / "latest.json", "w"), indent=1)
 
     row = dict(date=res["date"], izg_tmax_c=res["izg"].get("tmax_c"), izg_tmin_c=res["izg"].get("tmin_c"),

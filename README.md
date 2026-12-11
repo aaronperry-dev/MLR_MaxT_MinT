@@ -24,17 +24,21 @@ covering the bounding box -71.207886,43.867238,-70.751953,44.164335 (about 36.5 
 and no server work is needed. Hover / tap for a cell value; the "What-if inputs" panel changes IZG temperature, wind, sky cover and
 diurnal range and re-colours instantly (warns outside the training range).
 
-Reference overlays (toggle in the layers control): Esri place names + state lines, Census TIGERweb counties, towns (county subdivisions) and incorporated places.
+Boundaries and names (layers control): state / county lines and place names are drawn by `basemap.js` from `docs/data/basemap.json`, the same
+vector approach as the RRFS+HRRR Winter Weather Blender Tool (line hierarchy with casings, collision-free halo labels, names filtered by zoom).
+The data is that repo's basemap.json (Natural Earth, GeoNames, Census) cropped to this region. "Town lines" are the Census TIGERweb WMS (lines only).
 
 Colour modes (all use the WPC ramp):
 - **1 F** (default): the ramp interpolated between 5 F bin centres, one colour per 1 F.
 - **5 F bins**: the literal WPC banding.
 - **Stretch**: 1 F-style colouring on an exaggerated axis so small terrain differences show; the legend shows real F.
-Terrain outside the training range (elevation 75-520 m, height-above-local-low <= 160 m) is dimmed because the linear model
-extrapolates there; the "Dim" checkbox turns that off.
+The model is trained on 24 stations from 82 to 580 m. Above 585 m (about 2 % of this domain) it extrapolates; there is an optional
+"Fade" checkbox for that, off by default, and the cell readout flags those cells.
 
 ## Notes / limits
-- Terrain-adjusted *estimate relative to IZG*, typical error about +/-2.5 F (Tmax) and +/-3.0 F (Tmin). Not a measurement.
+- Terrain-adjusted *estimate relative to IZG*, typical error about +/-2.7 F (Tmax) and +/-3.5 F (Tmin) at 80-580 m (leave-one-station-out). Not a measurement.
+- Independent check above the training range (stations not used in the fit): Tmax at Carter Notch (1002 m) bias -0.1 C / RMSE 2.4 C; Mount Washington (1910 m) bias +0.4 C.
+  Tmin runs too warm at elevation: bias about -1.5 to -2.6 C at 800-1000 m and -7.6 C at 1910 m. Treat summit Tmin as an upper bound.
 - After-the-day analysis; a true forecast needs forecast IZG inputs (e.g. NWS gridded forecast) in place of observations.
 - Straight-edged patches come from the square-window "height above local low" predictor the model was trained with.
 - Terrain grids: `python tools/build_terrain_web.py` (needs numpy, scipy, pyproj, requests; ~15 min) re-downloads the USGS 3DEP DEM and rebuilds `docs/data/terrain_*.dat` and `terrain.json`. Edit the bbox constants at the top to move the domain.

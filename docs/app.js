@@ -31,7 +31,7 @@
       return { izgF: ok ? latest.izg[t + '_f'] : 32, wind: i.wind_kt != null ? i.wind_kt : 3, clr: i.clear_frac != null ? i.clear_frac : 0.5 };
     }
     const defaults = { dtrF: latest.inputs.dtr_c * 1.8, tmax: inp('tmax'), tmin: inp('tmin') };
-    const state = { target: 'tmax', mode: 'step1', opacity: 0.85, dim: true, full: false, dtrF: defaults.dtrF, tmax: Object.assign({}, defaults.tmax), tmin: Object.assign({}, defaults.tmin) };
+    const state = { target: 'tmax', mode: 'step1', opacity: 0.85, dim: false, full: false, dtrF: defaults.dtrF, tmax: Object.assign({}, defaults.tmax), tmin: Object.assign({}, defaults.tmin) };
     const cur = { C: null, refC: 0, mean: 32, k: 1, lut: null, stats: null };
 
     /* ---- header ---- */
@@ -67,21 +67,17 @@
       }
     });
     const grid = new Grid({ tileSize: 256, bounds: bounds, opacity: state.opacity, className: 'pix', minZoom: 6, maxZoom: 19 }).addTo(map);
-    /* ---- administrative boundaries + place names, drawn above the temperature layer (clicks pass through) ---- */
-    map.createPane('refs'); map.getPane('refs').style.zIndex = 450; map.getPane('refs').style.pointerEvents = 'none';
-    const TIGER = 'https://tigerweb.geo.census.gov/arcgis/services/TIGERweb/tigerWMS_Current/MapServer/WMSServer';
-    const wms = function (layers, extra) {
-      return L.tileLayer.wms(TIGER, Object.assign({ layers: layers, format: 'image/png32', transparent: true, version: '1.3.0', pane: 'refs', maxZoom: 19,
-        attribution: 'Boundaries: <a href="https://tigerweb.geo.census.gov/">U.S. Census Bureau TIGERweb</a>' }, extra || {}));
-    };
-    const counties = wms('10,11').addTo(map);                      // 11 = counties, 10 = county labels
-    const towns = wms('54,55').addTo(map);                         // 55 = county subdivisions (Maine/NH towns), 54 = labels
-    const places = wms('48,49');                                   // incorporated places (cities / CDPs), off by default
-    const names = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-      { pane: 'refs', maxNativeZoom: 18, maxZoom: 19, attribution: 'Place names & state/country boundaries \u00a9 Esri' }).addTo(map);
+    /* ---- boundaries and place names (basemap.js, same design as the Winter Weather Blender Tool), above the temperatures ---- */
+    map.createPane('refs'); map.getPane('refs').style.zIndex = 440; map.getPane('refs').style.pointerEvents = 'none';
+    const townLines = L.tileLayer.wms('https://tigerweb.geo.census.gov/arcgis/services/TIGERweb/tigerWMS_Current/MapServer/WMSServer',
+      { layers: '55', format: 'image/png32', transparent: true, version: '1.3.0', pane: 'refs', opacity: 0.55, maxZoom: 19,
+        attribution: 'Town lines: <a href="https://tigerweb.geo.census.gov/">U.S. Census Bureau TIGERweb</a>' }).addTo(map);
+    const bmLines = new (BM.layer('lines'))().addTo(map), bmLabels = new (BM.layer('labels'))().addTo(map);
+    BM.load('data/basemap.json').catch(function (e) { console.warn(e); });
+    map.attributionControl.addAttribution('Boundaries & names: Natural Earth, GeoNames, U.S. Census Bureau');
     const outline = L.rectangle(bounds, { color: '#222', weight: 1.5, fill: false, dashArray: '6 4', interactive: false }).addTo(map);
     const izg = L.circleMarker(meta.izg, { radius: 6, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1 }).bindTooltip('IZG — Fryeburg airport (reference station)').addTo(map);
-    L.control.layers(base, { 'Temperature (10 m cells)': grid, 'Place names + state lines (Esri)': names, 'Counties (Census)': counties, 'Towns / county subdivisions (Census)': towns, 'Incorporated places (Census)': places, 'Model domain outline': outline, 'IZG station': izg }, { position: 'topright' }).addTo(map);
+    L.control.layers(base, { 'Temperature (10 m cells)': grid, 'State and county lines': bmLines, 'Place names': bmLabels, 'Town lines (Census)': townLines, 'Model domain outline': outline, 'IZG station': izg }, { position: 'topright' }).addTo(map);
 
     /* ---- recompute colour scale + redraw ---- */
     let pending = false;
@@ -113,7 +109,7 @@
       if (!cur.C || idx < 0) { el.textContent = 'Outside the model domain'; return; }
       const o = E.cellValue(P, cur.C, cur.refC, idx), d = o.offC * 1.8;
       el.innerHTML = '<b>' + NAME[state.target] + ' ' + o.vF.toFixed(1) + ' °F</b> (' + (d >= 0 ? '+' : '') + d.toFixed(1) + ' vs IZG)<br>elev ' + o.zm.toFixed(0) + ' m / ' + (o.zm * 3.28084).toFixed(0) + ' ft' +
-        (o.inTrain ? '' : '<br><span class="warn">outside training terrain — extrapolated</span>');
+        (o.inTrain ? '' : '<br><span class="warn">above the training stations — extrapolated</span>');
     }
     map.on('mousemove', function (e) { readout(e.latlng); });
     map.on('click', function (e) { readout(e.latlng); });
@@ -154,7 +150,7 @@
         '<div class="row seg"><label><input type="radio" name="tgt" value="tmax" checked> Tmax <small>(16–22Z)</small></label><label><input type="radio" name="tgt" value="tmin"> Tmin <small>(08–12Z)</small></label></div>' +
         '<div class="row seg"><label><input type="radio" name="mode" value="step1" checked> 1 °F</label><label><input type="radio" name="mode" value="bins5"> 5 °F bins</label><label><input type="radio" name="mode" value="stretch"> Stretch</label></div>' +
         '<div class="row">Opacity <input id="op" type="range" min="10" max="100" value="85"></div>' +
-        '<div class="row"><label><input type="checkbox" id="dim" checked> Dim terrain outside training range</label></div>' +
+        '<div class="row"><label><input type="checkbox" id="dim"> Fade terrain above 585 m (beyond the training stations)</label></div>' +
         '<div id="areaRange" class="row"></div>' +
         '<details><summary>What-if inputs</summary>' +
         '<label>IZG temp <b id="v_izg"></b><input id="s_izg" type="range" min="-40" max="100" step="0.5"></label>' +

@@ -103,10 +103,10 @@
     }
   }
 
-  /* mean and robust (p1/p99) range over the domain, sampled every `stride` cells, using terrain inside the training range */
+  /* mean and robust (p1/p99) range over the whole domain, sampled every `stride` cells */
   function areaStats(P, C, refC, stride) {
     const NBIN = 4000, LO = -60, STEP = 0.05, h = new Int32Array(NBIN);
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 1; pass < 2; pass++) {
       let sum = 0, cnt = 0; h.fill(0);
       for (let r = 0; r < P.rows; r += stride) for (let c = 0; c < P.cols; c += stride) {
         const o = cellValue(P, C, refC, r * P.cols + c);
