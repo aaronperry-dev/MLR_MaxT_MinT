@@ -1,4 +1,4 @@
-/* East Fryeburg terrain-adjusted temperature maps (Leaflet): Tmax and Tmin side by side, panned and zoomed together, one shared colour scale.
+/* Mount Washington Valley Weather Model: terrain-adjusted temperature maps (Leaflet): Tmax and Tmin side by side, panned and zoomed together, one shared colour scale.
    The model runs in the browser, per map tile, straight from the compact 10 m terrain arrays; nothing is pre-rendered. Imperial units throughout. */
 (function () {
   const E = window.Engine;
@@ -39,7 +39,8 @@
 
     /* ---- header ---- */
     const err = function (t) { return (latest[t] && latest[t].typical_error_f != null) ? '±' + latest[t].typical_error_f : '?'; };
-    let sub = 'Analysis for ' + latest.date + ' (local day) · IZG Tmax ' + (latest.izg.tmax_f != null ? latest.izg.tmax_f + ' °F' : 'n/a') +
+    const dp = latest.date.split('-').map(Number), dlab = new Date(dp[0], dp[1] - 1, dp[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    let sub = 'Terrain-adjusted Tmax and Tmin \u00b7 10 m USGS 3DEP grid, 22.7 \u00d7 20.5 mi \u00b7 Analysis for ' + (latest.partial_day ? 'today, ' : 'the last completed day, ') + dlab + ' \u00b7 IZG Tmax ' + (latest.izg.tmax_f != null ? latest.izg.tmax_f + ' °F' : 'n/a') +
       ' / Tmin ' + (latest.izg.tmin_f != null ? latest.izg.tmin_f + ' °F' : 'n/a') + ' · typical error ' + err('tmax') + ' / ' + err('tmin') + ' °F · updated ' + latest.generated_utc;
     const ageH = (Date.now() - Date.parse(latest.generated_utc.replace(' ', 'T'))) / 36e5;
     if (ageH > 48) sub += ' · ⚠ data is ' + Math.round(ageH / 24) + ' days old';
@@ -83,7 +84,7 @@
         'Model domain outline': L.rectangle(bounds, { color: '#222', weight: 1.5, fill: false, dashArray: '6 4', interactive: false }),
         'IZG station': L.circleMarker(meta.izg, { radius: 6, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1 }).bindTooltip('IZG — Fryeburg airport (reference station)')
       };
-      Object.keys(prod.over).forEach(function (k) { if (k !== 'Temperature (10 m cells)') prod.over[k].addTo(map); });
+      Object.keys(prod.over).forEach(function (k) { if (k !== 'Temperature (10 m cells)' && k.indexOf('Terrain contours') !== 0) prod.over[k].addTo(map); });       // contours are off until switched on
       map.fitBounds(bounds, { padding: [6, 6] });
       L.control.scale({ metric: false, imperial: true, position: 'bottomleft' }).addTo(map);
       map.attributionControl.addAttribution('Data compiled and map created by Aaron Perry (<a href="https://aaronperry-dev.github.io">aaronperry-dev.github.io</a>) · Boundaries & names: Natural Earth, GeoNames, U.S. Census Bureau · Roads: © OpenStreetMap contributors');
@@ -149,8 +150,8 @@
       if (!p.cur.C || idx < 0) { tip.style.display = 'none'; p.cursor.style.display = 'none'; p.lastIdx = -2; return; }
       if (ring) { p.cursor.style.display = 'block'; p.cursor.style.transform = 'translate(' + (pt.x - 9) + 'px,' + (pt.y - 9) + 'px)'; } else p.cursor.style.display = 'none';
       if (idx !== p.lastIdx || tip.style.display !== 'block') {        // rebuild the text only when the cell changes
-        const o = E.cellValue(P, p.cur.C, p.cur.refC, idx), d = o.offC * 1.8;
-        tip.innerHTML = '<b>' + NAME[p.target] + ' ' + o.vF.toFixed(1) + ' \u00b0F</b> (' + (d >= 0 ? '+' : '') + d.toFixed(1) + ' \u00b0F vs IZG)<br>elevation ' + fmtFt(o.zm) +
+        const o = E.cellValue(P, p.cur.C, p.cur.refC, idx);
+        tip.innerHTML = '<b>' + NAME[p.target] + ' ' + o.vF.toFixed(1) + ' \u00b0F</b><br>elevation ' + fmtFt(o.zm) +
           (o.inTrain ? '' : (o.w > 0 ? '<br><span class="warn">above the training stations \u2014 ' + Math.round(o.w * 100) + '% from the Gray 12Z sounding</span>' : '<br><span class="warn">above the training stations \u2014 extrapolated</span>'));
         tip.style.display = 'block'; p.lastIdx = idx; p.tw = tip.offsetWidth; p.th = tip.offsetHeight;
       }

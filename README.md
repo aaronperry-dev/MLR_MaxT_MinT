@@ -1,4 +1,5 @@
-# East Fryeburg terrain-adjusted temperature map (GitHub Actions + Pages)
+# Mount Washington Valley Weather Model (GitHub Actions + Pages)
+Terrain-adjusted Tmax and Tmin for the East Fryeburg / Mount Washington Valley area, ME/NH.
 
 Interactive Leaflet map (pan/zoom, OpenStreetMap / USGS Topo / Esri satellite / OpenTopoMap basemaps) with the
 terrain-adjusted Tmax / Tmin field on top, drawn as unsmoothed 10 m grid cells in the WPC temperature colour ramp.
@@ -7,7 +8,7 @@ terrain-adjusted Tmax / Tmin field on top, drawn as unsmoothed 10 m grid cells i
 1. Push this folder to `main`.
 2. **Settings > Pages > Build and deployment > Source: "GitHub Actions"**  (not "Deploy from a branch").
 3. Settings > Actions > General > Workflow permissions: **Read and write**.
-4. Actions tab > "East Fryeburg temperature map" > Run workflow (or just push; changes under `docs/` redeploy automatically).
+4. Actions tab > "Mount Washington Valley Weather Model" > Run workflow (or just push; changes under `docs/` redeploy automatically).
 
 Site URL: `https://<user>.github.io/<repo>/`  (e.g. https://aaronperry-dev.github.io/MLR_MaxT_MinT/)
 
@@ -77,3 +78,7 @@ The legend shows the whole WPC color ramp (−45 to 105 on the color scale), not
   The browser then takes each peak's elevation (the OSM `ele` tag if present, otherwise the DEM) and its local relief from the DEM, and shows it by zoom: >= 820 ft of relief from zoom 9, >= 490 ft from 11, >= 260 ft from 13, everything else from 15.
   Labels never overlap place names, shields or each other.
 * **Speed:** the Tmax and Tmin maps share one overlay drawing (painted once and copied), the vector overlays repaint only when a pan or zoom ends, the twin map no longer repaints while it follows, hover updates are limited to one per frame and suspended while dragging, and the overlay bitmaps are smaller and reused.
+
+## Which day is analysed
+Tmin (08-12Z) and Tmax (16-22Z) windows are both over by 6 pm local standard time, so the 23:35 UTC run analyses **today** (its diurnal range is the day so far); the 09:17 UTC run analyses the last completed day. The page says which one it is showing.
+Contours are off by default (toggle them in the layers box); the tooltip shows temperature and elevation only.

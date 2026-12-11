@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Daily inputs for the East Fryeburg terrain-adjusted temperature map.
+"""Daily inputs for the Mount Washington Valley Weather Model (terrain-adjusted Tmax and Tmin).
 
 Pulls Fryeburg airport (IZG) observations from the Iowa Environmental Mesonet and computes the same window extremes /
 regime inputs the regression was trained on. Writes docs/data/latest.json (inputs + fitted coefficients) and appends
@@ -137,13 +137,16 @@ def main():
     a = ap.parse_args()
     out = Path(a.outdir) / "data"
     out.mkdir(parents=True, exist_ok=True)
+    now_lst = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=5)                 # local standard time
+    # Both UTC windows (Tmin 08-12Z, Tmax 16-22Z) are over by 18:00 LST, so from then on today can be analysed (its diurnal range is the day so far);
+    # earlier in the day the last completed day is used.
     day = (dt.datetime.strptime(a.date, "%Y-%m-%d").date() if a.date
-           else (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=5)).date() - dt.timedelta(days=1))
+           else (now_lst.date() if now_lst.hour >= 18 else now_lst.date() - dt.timedelta(days=1)))
 
     model = json.load(open(ROOT / "model.json"))
     o = fetch_obs(day)
     dtr_c, dtr_src = local_day_dtr_c(o, day)
-    res = dict(date=day.isoformat(), generated_utc=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%MZ"),
+    res = dict(date=day.isoformat(), partial_day=(day == now_lst.date()), generated_utc=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%MZ"),
                doy=day.timetuple().tm_yday, izg={}, inputs={"dtr_c": round(dtr_c, 2), "dtr_source": dtr_src},
                tmax=None, tmin=None,
                model={t: model[t] for t in ("tmax", "tmin")},
