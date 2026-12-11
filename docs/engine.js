@@ -68,6 +68,9 @@
   function sndW(S, zm) { return zm <= S.a ? 0 : (zm >= S.b ? 1 : (zm - S.a) / (S.b - S.a)); }
   function sndOff(S, zm) { const f = (zm - S.z0) / S.step, n = S.off.length - 1; if (f <= 0) return S.off[0]; if (f >= n) return S.off[n]; const i = Math.floor(f), t = f - i; return S.off[i] * (1 - t) + S.off[i + 1] * t; }
 
+  /* regression offset (C) at a given dz (per 100 m) and dh (per 50 m of height above the local low) */
+  function regOff(C, dz, dh) { return C[0] + C[1] * dh + C[2] * dh * dh + dz * (C[3] + C[4] * dh + C[5] * dh * dh) + dz * dz * (C[6] + C[7] * dh + C[8] * dh * dh); }
+
   function cellValue(P, C, refC, idx) {
     const zm = P.z[idx] / P.zScale, hm = P.hand[idx] * P.handStep;
     const dz = (zm - P.refZ) / 100, dh = (hm - P.refHand) / 50, dz2 = dz * dz, dh2 = dh * dh;
@@ -128,5 +131,5 @@
     return { mean: 32, lo: 32, hi: 33, n: 0 };
   }
 
-  return { RAMP, RAMP_HEX, NB, LUT_OFF, binIndex, binLabel, smoothRGB, lutIndex, makeLUT, decodeZ, compileModel, cellValue, tileIndices, renderTile, areaStats };
+  return { RAMP, RAMP_HEX, NB, LUT_OFF, binIndex, binLabel, smoothRGB, lutIndex, makeLUT, decodeZ, compileModel, regOff, cellValue, tileIndices, renderTile, areaStats };
 });

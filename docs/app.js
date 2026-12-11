@@ -76,7 +76,8 @@
       prod.over = {
         'Temperature (10 m cells)': prod.grid,
         'State and county lines': new (bm.layer('lines'))(),
-        'Roads, route shields and names': new (bm.layer('roads'))(),
+        'Roads, shields and names (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { pane: 'refs', maxNativeZoom: 19, maxZoom: 19, updateWhenIdle: true, keepBuffer: 1, attribution: 'Roads: Esri, HERE, Garmin, \u00a9 OpenStreetMap contributors' }),
+        'Roads (OpenStreetMap vector, own style)': new (bm.layer('roads'))(),
         'Terrain contours (minor / major)': new (bm.layer('contours'))(),
         'Peaks and mountain names': new (bm.layer('peaks'))(),
         'Place names': new (bm.layer('labels'))(),
@@ -84,7 +85,7 @@
         'Model domain outline': L.rectangle(bounds, { color: '#222', weight: 1.5, fill: false, dashArray: '6 4', interactive: false }),
         'IZG station': L.circleMarker(meta.izg, { radius: 6, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1 }).bindTooltip('IZG — Fryeburg airport (reference station)')
       };
-      Object.keys(prod.over).forEach(function (k) { if (k !== 'Temperature (10 m cells)' && k.indexOf('Terrain contours') !== 0) prod.over[k].addTo(map); });       // contours are off until switched on
+      Object.keys(prod.over).forEach(function (k) { if (k !== 'Temperature (10 m cells)' && k.indexOf('Terrain contours') !== 0 && k.indexOf('Roads (OpenStreetMap') !== 0) prod.over[k].addTo(map); });       // contours and the own-style vector roads are off until switched on
       map.fitBounds(bounds, { padding: [6, 6] });
       L.control.scale({ metric: false, imperial: true, position: 'bottomleft' }).addTo(map);
       map.attributionControl.addAttribution('Data compiled and map created by Aaron Perry (<a href="https://aaronperry-dev.github.io">aaronperry-dev.github.io</a>) · Boundaries & names: Natural Earth, GeoNames, U.S. Census Bureau · Roads: © OpenStreetMap contributors');
@@ -120,14 +121,27 @@
     B.map.on('overlayadd', function (e) { const l = A.over[e.name]; if (l && !A.map.hasLayer(l)) A.map.addLayer(l); });
     B.map.on('overlayremove', function (e) { const l = A.over[e.name]; if (l && A.map.hasLayer(l)) A.map.removeLayer(l); });
 
+    /* ---- high-elevation Tmin: Gray 12Z sounding for the shape of the profile, pinned to the regression at the top of the training range and to the observed Mount Washington Tmin ---- */
+    function buildSnd(C, refC) {
+      const S = latest.sounding; if (!S) return null;
+      const out = { z0: S.z0, step: S.step, a: S.a, b: S.b, off: [] }, A = latest.anchor;
+      if (A && S.tc) {
+        const Tz = function (z) { const f = (z - S.z0) / S.step, n = S.tc.length - 1; if (f <= 0) return S.tc[0]; if (f >= n) return S.tc[n]; const k = Math.floor(f), t = f - k; return S.tc[k] * (1 - t) + S.tc[k + 1] * t; };
+        const d0 = refC + E.regOff(C, (S.a - P.refZ) / 100, 1.0) - Tz(S.a), dm = A.tmin_c - Tz(A.z_m);          // deviation of the profile from the sounding at 585 m (regression) and at Mount Washington (observed)
+        for (let i = 0; i < S.tc.length; i++) { const z = S.z0 + i * S.step, f = Math.max(0, Math.min(1, (z - S.a) / (A.z_m - S.a))); out.off.push(Tz(z) + d0 + (dm - d0) * f - refC); }
+        out.anchored = true;
+      } else out.off = S.off.slice();
+      return out;
+    }
+
     /* ---- recompute: both models, ONE colour scale ---- */
     let pending = false;
     function recompute() {
       prods.forEach(function (p) {
         const i = state[p.target], sc = { dtr: (state.dtrF / 1.8 - 10) / 10, wnd: i.wind / 5, clr: i.clr, s1: sinD, c1: cosD };
         try { p.cur.C = E.compileModel(latest.model[p.target].coef, sc); } catch (e) { $('#sub').textContent = e.message; return; }
-        if (p.target === 'tmin' && latest.sounding) p.cur.C.snd = latest.sounding;      // high-elevation Tmin: blended with the Gray 12Z sounding
         p.cur.refC = (i.izgF - 32) / 1.8;
+        if (p.target === 'tmin') p.cur.C.snd = buildSnd(p.cur.C, p.cur.refC);          // high-elevation Tmin profile (sounding shape, pinned to the regression below and Mount Washington above)
         p.cur.stats = E.areaStats(P, p.cur.C, p.cur.refC, 4);
       });
       const a = A.cur.stats, b = B.cur.stats;
@@ -152,7 +166,7 @@
       if (idx !== p.lastIdx || tip.style.display !== 'block') {        // rebuild the text only when the cell changes
         const o = E.cellValue(P, p.cur.C, p.cur.refC, idx);
         tip.innerHTML = '<b>' + NAME[p.target] + ' ' + o.vF.toFixed(1) + ' \u00b0F</b><br>elevation ' + fmtFt(o.zm) +
-          (o.inTrain ? '' : (o.w > 0 ? '<br><span class="warn">above the training stations \u2014 ' + Math.round(o.w * 100) + '% from the Gray 12Z sounding</span>' : '<br><span class="warn">above the training stations \u2014 extrapolated</span>'));
+          (o.inTrain ? '' : (o.w > 0 ? '<br><span class="warn">above the training stations \u2014 ' + Math.round(o.w * 100) + '% from the Gray 12Z sounding and Mount Washington</span>' : '<br><span class="warn">above the training stations \u2014 extrapolated</span>'));
         tip.style.display = 'block'; p.lastIdx = idx; p.tw = tip.offsetWidth; p.th = tip.offsetHeight;
       }
       const size = p.map.getSize(), w = p.tw || 150, h = p.th || 40;
@@ -205,7 +219,7 @@
         row('R² of the terrain adjustment (in-sample)', function (m) { return m.r2_off_in.toFixed(2); }) +
         row('Typical error (RMSE), model', function (m) { return (m.rmse_c * 1.8).toFixed(1) + ' °F'; }) + row('Typical error, airport alone', function (m) { return (m.rmse_iz_c * 1.8).toFixed(1) + ' °F'; }) +
         row('Station-days / stations', function (m) { return m.n + ' / ' + m.stations; }) + '</table>' +
-        (latest.sounding ? '<p><b>High-elevation Tmin.</b> Above 1,919 ft the Tmin map blends the regression with the free-air temperature from the Gray (GYX) radiosonde of ' + latest.sounding.valid + ' (0% at 1,919 ft, 100% at 3,280 ft), because the valley-trained terrain terms cannot see the air above the night-time inversion. Tmax uses the regression alone.</p>' : '') + '<p>Cross-validated = every station held out in turn, so it is predicted without having been used. The absolute R² is high mainly because the airport already tracks the weather; the adjustment R² is the share of the airport-to-site difference that terrain and weather type explain.</p>' +
+        (latest.sounding ? '<p><b>High-elevation Tmin.</b> Above 1,919 ft the Tmin map blends the regression with the free-air temperature from the Gray (GYX) radiosonde of ' + latest.sounding.valid + ' (0% at 1,919 ft, 100% at 3,280 ft), because the valley-trained terrain terms cannot see the air above the night-time inversion. The profile follows the sounding, is pinned to the regression at 1,919 ft and, when available, to the observed Mount Washington low (' + (latest.anchor ? (latest.anchor.tmin_c * 1.8 + 32).toFixed(1) + ' \u00b0F, ' + latest.anchor.valid : 'not available today') + '). Tmax uses the regression alone.</p>' : '') + '<p>Cross-validated = every station held out in turn, so it is predicted without having been used. The absolute R² is high mainly because the airport already tracks the weather; the adjustment R² is the share of the airport-to-site difference that terrain and weather type explain.</p>' +
         '<pre>' + equation('tmax') + '\n\n' + equation('tmin') + '\n\n' + DEFS + '</pre>';
     }
 

@@ -92,7 +92,8 @@ def fetch_sounding(day):
         zz = np.arange(0.0, SND_TOP + 1, SND_STEP)
         t = np.interp(zz, prof.hght.values, prof.tmpc.values)
         t0 = float(np.interp(SND_Z0, prof.hght.values, prof.tmpc.values))
-        return dict(station="KGYX", valid=day.strftime("%Y-%m-%d") + " 12Z", z0=0.0, step=SND_STEP, off=[round(float(x - t0), 2) for x in t], a=SND_A, b=SND_B)
+        return dict(station="KGYX", valid=day.strftime("%Y-%m-%d") + " 12Z", z0=0.0, step=SND_STEP, tc=[round(float(x), 2) for x in t], t0=round(t0, 2),
+                    off=[round(float(x - t0), 2) for x in t], a=SND_A, b=SND_B)
     except Exception as e:                                  # network / missing sounding: not fatal
         print("sounding unavailable:", e)
         return None
@@ -126,6 +127,26 @@ def fetch_forecast(fday):
         return dict(date=fday.isoformat(), valid=fday.strftime("%Y-%m-%d") + " 12Z", maxt_f=round(mx, 1), izg_tmax_f=round(float(f), 1), rmse_f=5.3, wind_kt=FC_WIND_KT, clear_frac=FC_CLEAR)
     except Exception as e:
         print("forecast unavailable:", e)
+        return None
+
+
+ANCHOR = dict(station="MWN", z_m=1911.8)
+
+
+def fetch_anchor(day):
+    """Mount Washington (MWN, 1,912 m) observed Tmin for the same 08-12Z window: a real measurement high above the valley inversion."""
+    try:
+        d2 = day + dt.timedelta(days=1)
+        q = (f"station=MWN&data=tmpf&year1={day.year}&month1={day.month}&day1={day.day}&year2={d2.year}&month2={d2.month}&day2={d2.day}"
+             "&tz=Etc/UTC&format=onlycomma&latlon=no&missing=M&trace=T&direct=no&report_type=3&report_type=4")
+        o = pd.read_csv(io.StringIO(get(f"{IEM}/cgi-bin/request/asos.py?{q}").text))
+        o["time"] = pd.to_datetime(o.valid, utc=True); o["tmpf"] = pd.to_numeric(o.tmpf, errors="coerce"); o = o[o.time.dt.date == day].dropna(subset=["tmpf"])
+        w = o[o.time.dt.hour.isin(list(TMIN_HOURS))]
+        if w.time.dt.hour.nunique() < 3:
+            return None
+        return dict(ANCHOR, tmin_c=round((w.tmpf.min() - 32) / 1.8, 2), valid=day.isoformat() + " 08-12Z")
+    except Exception as e:
+        print("MWN anchor unavailable:", e)
         return None
 
 
@@ -170,10 +191,13 @@ def main():
     snd = fetch_sounding(day)
     if snd:
         res["sounding"] = snd
+        anc = fetch_anchor(day)
+        if anc:
+            res["anchor"] = anc
     res["notes"] = ["Terrain-adjusted estimate relative to IZG, not a measurement.",
                     "Windows are UTC-hour window extremes, not calendar-day extremes.",
                     "Trained on 24 MADIS stations (82-580 m), 48 days (Dec 2025 - Nov 2026), leave-one-station-out validated; checked independently at 800-1910 m.",
-                    "Tmin above 1,919 ft is blended with the Gray (GYX) 12Z sounding (fully by 3,280 ft); Tmax uses the regression alone."]
+                    "Tmin above 1,919 ft is blended (fully by 3,280 ft) into a profile that follows the Gray (GYX) 12Z sounding and is pinned to the regression at 1,919 ft and to the observed Mount Washington Tmin at 6,270 ft; Tmax uses the regression alone."]
     json.dump(res, open(out / "latest.json", "w"), indent=1)
 
     row = dict(date=res["date"], izg_tmax_c=res["izg"].get("tmax_c"), izg_tmin_c=res["izg"].get("tmin_c"),

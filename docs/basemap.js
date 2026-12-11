@@ -364,7 +364,7 @@
   let queued = false;
   /* one instance per map: its own canvas and its own layer switches */
   BM.attach = function (map) {
-    const inst = { map: map, cv: null, opt: { lines: true, labels: true, roads: true, contours: false, peaks: true }, dirty: false };
+    const inst = { map: map, cv: null, opt: { lines: true, labels: true, roads: false, contours: false, peaks: true }, dirty: false };
     inst.redraw = function () { if (!inst.cv || BM.hold) return; inst.dirty = true; BM.schedule(); };          // BM.hold: the twin map is being nudged by the pan/zoom link, repaint once at the end
     inst.layer = function (key) {
       return L.Layer.extend({

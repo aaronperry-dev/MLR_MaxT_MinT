@@ -82,3 +82,9 @@ The legend shows the whole WPC color ramp (−45 to 105 on the color scale), not
 ## Which day is analysed
 Tmin (08-12Z) and Tmax (16-22Z) windows are both over by 6 pm local standard time, so the 23:35 UTC run analyses **today** (its diurnal range is the day so far); the 09:17 UTC run analyses the last completed day. The page says which one it is showing.
 Contours are off by default (toggle them in the layers box); the tooltip shows temperature and elevation only.
+
+## Roads (Esri) and the high-elevation Tmin profile
+* **Roads, shields and names** now default to Esri's standard "World Transportation" reference layer (Esri's own road colors, route shields and names). The OpenStreetMap vector roads with their own style are still available as an optional layer (off by default).
+* **High-elevation Tmin.** Above 1,919 ft the Tmin profile follows the shape of the Gray 12Z sounding but is pinned at both ends to real data: to the regression at 1,919 ft and to the observed Mount Washington Tmin of the same 08-12Z window at 6,270 ft
+  (`predict_live.py` reads MWN from IEM). A first version that applied the sounding as an offset from the airport put Kearsarge North colder than Mount Washington on a strong-inversion night (airport 17 F, MWN 19 F, summit estimate 13 F).
+  Pinning to MWN keeps the profile continuous and, on the 47 station-days at 800-1000 m used as a check, lowered the Tmin RMSE from 4.6 to 4.1 C (no fitting to those stations). The blend is 0 % at 1,919 ft and 100 % at 3,280 ft; without MWN data it falls back to the earlier offset method.
