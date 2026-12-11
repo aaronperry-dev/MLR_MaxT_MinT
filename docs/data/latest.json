@@ -1,6 +1,6 @@
 {
  "date": "2026-12-09",
- "generated_utc": "2026-12-11 00:31Z",
+ "generated_utc": "2026-12-11 00:41Z",
  "doy": 343,
  "izg": {
   "tmax_c": 7.22,
@@ -112,9 +112,63 @@
    25.0
   ]
  },
+ "sounding": {
+  "station": "KGYX",
+  "valid": "2026-12-09 12Z",
+  "z0": 0.0,
+  "step": 50.0,
+  "off": [
+   0.04,
+   0.04,
+   0.04,
+   -0.07,
+   0.22,
+   0.94,
+   1.66,
+   1.5,
+   1.13,
+   0.87,
+   0.61,
+   0.35,
+   0.09,
+   -0.15,
+   -0.39,
+   -0.66,
+   -1.06,
+   -1.46,
+   -1.85,
+   -2.26,
+   -2.67,
+   -3.08,
+   -3.49,
+   -3.9,
+   -4.31,
+   -4.68,
+   -5.02,
+   -5.36,
+   -5.76,
+   -6.23,
+   -6.71,
+   -7.19,
+   -7.67,
+   -8.15,
+   -8.63,
+   -9.11,
+   -9.59,
+   -10.07,
+   -10.56,
+   -11.05,
+   -11.53,
+   -11.66,
+   -11.66
+  ],
+  "a": 585.0,
+  "b": 1000.0
+ },
  "notes": [
   "Terrain-adjusted estimate relative to IZG, not a measurement.",
   "Windows are UTC-hour window extremes, not calendar-day extremes.",
-  "Trained on 24 MADIS stations (82-580 m), 48 days (Dec 2025 - Nov 2026), leave-one-station-out validated; checked independently at 800-1910 m."
+  "Trained on 24 MADIS stations (82-580 m), 48 days (Dec 2025 - Nov 2026), leave-one-station-out validated; checked independently at 800-1910 m.",
+  "Tmin above 1,919 ft is blended with the Gray (GYX) 12Z sounding (fully by 3,280 ft); Tmax uses the regression alone."
  ]
 }

@@ -34,7 +34,7 @@
       return { izgF: ok ? latest.izg[t + '_f'] : 32, wind: i.wind_kt != null ? i.wind_kt : 3, clr: i.clear_frac != null ? i.clear_frac : 0.5 };      // wind kept in knots internally (what the model was fitted in)
     }
     const defaults = { dtrF: latest.inputs.dtr_c * 1.8, tmax: inp('tmax'), tmin: inp('tmin') };
-    const state = { opacity: 0.85, dim: false, contrast: 1, dtrF: defaults.dtrF, tmax: Object.assign({}, defaults.tmax), tmin: Object.assign({}, defaults.tmin) };
+    const state = { opacity: 0.85, dim: false, contrast: 2, dtrF: defaults.dtrF, tmax: Object.assign({}, defaults.tmax), tmin: Object.assign({}, defaults.tmin) };
     const shared = { lo: 32, hi: 45, mean: 38, k: 1, lut: null };      // ONE colour scale for both maps
 
     /* ---- header ---- */
@@ -68,7 +68,7 @@
         'Satellite (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 19, attribution: 'Tiles © Esri — Esri, Maxar, Earthstar Geographics, and the GIS User Community' }),
         'OpenTopoMap': L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', { maxNativeZoom: 17, maxZoom: 19, attribution: '© OpenStreetMap contributors, SRTM | Style © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' })
       };
-      prod.bases['OpenStreetMap'].addTo(map);
+      prod.bases['USGS Topo'].addTo(map);
       map.createPane('refs'); map.getPane('refs').style.zIndex = 440; map.getPane('refs').style.pointerEvents = 'none';
       const bm = BM.attach(map);
       prod.grid = new Grid(prod, { tileSize: 256, bounds: bounds, opacity: state.opacity, className: 'pix', minZoom: 6, maxZoom: 19, zIndex: 5 }).addTo(map);
@@ -120,6 +120,7 @@
       prods.forEach(function (p) {
         const i = state[p.target], sc = { dtr: (state.dtrF / 1.8 - 10) / 10, wnd: i.wind / 5, clr: i.clr, s1: sinD, c1: cosD };
         try { p.cur.C = E.compileModel(latest.model[p.target].coef, sc); } catch (e) { $('#sub').textContent = e.message; return; }
+        if (p.target === 'tmin' && latest.sounding) p.cur.C.snd = latest.sounding;      // high-elevation Tmin: blended with the Gray 12Z sounding
         p.cur.refC = (i.izgF - 32) / 1.8;
         p.cur.stats = E.areaStats(P, p.cur.C, p.cur.refC, 4);
       });
@@ -142,7 +143,7 @@
       if (!p.cur.C || idx < 0) { tip.style.display = 'none'; p.cursor.setStyle({ opacity: 0 }); return; }
       const o = E.cellValue(P, p.cur.C, p.cur.refC, idx), d = o.offC * 1.8;
       tip.innerHTML = '<b>' + NAME[p.target] + ' ' + o.vF.toFixed(1) + ' °F</b> (' + (d >= 0 ? '+' : '') + d.toFixed(1) + ' °F vs IZG)<br>elevation ' + fmtFt(o.zm) +
-        (o.inTrain ? '' : '<br><span class="warn">above the training stations — extrapolated</span>');
+        (o.inTrain ? '' : (o.w > 0 ? '<br><span class="warn">above the training stations — ' + Math.round(o.w * 100) + '% from the Gray 12Z sounding</span>' : '<br><span class="warn">above the training stations — extrapolated</span>'));
       tip.style.display = 'block';
       const pt = p.map.latLngToContainerPoint(ll), size = p.map.getSize(), w = tip.offsetWidth, h = tip.offsetHeight;
       tip.style.left = Math.max(4, Math.min(size.x - w - 4, pt.x + 16 + w > size.x ? pt.x - w - 12 : pt.x + 16)) + 'px';
@@ -191,7 +192,7 @@
         row('R² of the terrain adjustment (in-sample)', function (m) { return m.r2_off_in.toFixed(2); }) +
         row('Typical error (RMSE), model', function (m) { return (m.rmse_c * 1.8).toFixed(1) + ' °F'; }) + row('Typical error, airport alone', function (m) { return (m.rmse_iz_c * 1.8).toFixed(1) + ' °F'; }) +
         row('Station-days / stations', function (m) { return m.n + ' / ' + m.stations; }) + '</table>' +
-        '<p>Cross-validated = every station held out in turn, so it is predicted without having been used. The absolute R² is high mainly because the airport already tracks the weather; the adjustment R² is the share of the airport-to-site difference that terrain and weather type explain.</p>' +
+        (latest.sounding ? '<p><b>High-elevation Tmin.</b> Above 1,919 ft the Tmin map blends the regression with the free-air temperature from the Gray (GYX) radiosonde of ' + latest.sounding.valid + ' (0% at 1,919 ft, 100% at 3,280 ft), because the valley-trained terrain terms cannot see the air above the night-time inversion. Tmax uses the regression alone.</p>' : '') + '<p>Cross-validated = every station held out in turn, so it is predicted without having been used. The absolute R² is high mainly because the airport already tracks the weather; the adjustment R² is the share of the airport-to-site difference that terrain and weather type explain.</p>' +
         '<pre>' + equation('tmax') + '\n\n' + equation('tmin') + '\n\n' + DEFS + '</pre>';
     }
 
@@ -207,7 +208,7 @@
       const d = L.DomUtil.create('div', 'box panel');
       d.innerHTML = '<details id="ctl"' + (window.innerWidth >= 800 ? ' open' : '') + '><summary><b>Controls &amp; model fit</b></summary>' +
         '<div class="row">Opacity <input id="op" type="range" min="10" max="100" value="85"></div>' +
-        '<div class="row">Color contrast <b id="v_ct">×1.0</b><input id="ct" type="range" min="1" max="8" step="0.5" value="1"></div>' +
+        '<div class="row">Color contrast <b id="v_ct">×2.0</b><input id="ct" type="range" min="1" max="8" step="0.5" value="2"></div>' +
         '<div class="row"><label><input type="checkbox" id="dim"> Fade terrain above 1,919 ft (beyond the training stations)</label></div>' +
         '<div id="areaRange" class="row"></div>' +
         '<details><summary>What-if inputs</summary>' + wi('tmax') + wi('tmin') +

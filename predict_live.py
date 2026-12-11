@@ -77,6 +77,27 @@ def local_day_dtr_c(o, day):
     return (lst.tmpf.max() - lst.tmpf.min()) / 1.8, "metar_fallback"
 
 
+SND_A, SND_B, SND_Z0, SND_STEP, SND_TOP = 585.0, 1000.0, 133.69, 50.0, 2100.0     # blend ramp (m), IZG ground (m), table step and top (m)
+
+
+def fetch_sounding(day):
+    """KGYX 12Z radiosonde of the UTC day (IEM archive) -> free-air temperature offset vs the IZG ground level, every 50 m.
+    Used only for Tmin above the training stations. Returns None if unavailable (the page then uses the regression alone)."""
+    import numpy as np
+    try:
+        r = get("https://mesonet.agron.iastate.edu/json/raob.py", params=dict(ts=day.strftime("%Y%m%d") + "1200", station="KGYX"))
+        prof = pd.DataFrame(r.json()["profiles"][0]["profile"]).dropna(subset=["hght", "tmpc"]).sort_values("hght").drop_duplicates("hght")
+        if len(prof) < 15 or prof.hght.max() < 3000:
+            return None
+        zz = np.arange(0.0, SND_TOP + 1, SND_STEP)
+        t = np.interp(zz, prof.hght.values, prof.tmpc.values)
+        t0 = float(np.interp(SND_Z0, prof.hght.values, prof.tmpc.values))
+        return dict(station="KGYX", valid=day.strftime("%Y-%m-%d") + " 12Z", z0=0.0, step=SND_STEP, off=[round(float(x - t0), 2) for x in t], a=SND_A, b=SND_B)
+    except Exception as e:                                  # network / missing sounding: not fatal
+        print("sounding unavailable:", e)
+        return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", help="local (EST) day to analyse, YYYY-MM-DD; default = previous completed day")
@@ -106,9 +127,13 @@ def main():
         res["izg"][tgt + "_c"] = round(t_ref, 2)
         res["izg"][tgt + "_f"] = round(t_ref * 1.8 + 32, 1)
         res[tgt] = dict(status="ok", typical_error_f=round(model[tgt]["rmse_c"] * 1.8, 1))
+    snd = fetch_sounding(day)
+    if snd:
+        res["sounding"] = snd
     res["notes"] = ["Terrain-adjusted estimate relative to IZG, not a measurement.",
                     "Windows are UTC-hour window extremes, not calendar-day extremes.",
-                    "Trained on 24 MADIS stations (82-580 m), 48 days (Dec 2025 - Nov 2026), leave-one-station-out validated; checked independently at 800-1910 m."]
+                    "Trained on 24 MADIS stations (82-580 m), 48 days (Dec 2025 - Nov 2026), leave-one-station-out validated; checked independently at 800-1910 m.",
+                    "Tmin above 1,919 ft is blended with the Gray (GYX) 12Z sounding (fully by 3,280 ft); Tmax uses the regression alone."]
     json.dump(res, open(out / "latest.json", "w"), indent=1)
 
     row = dict(date=res["date"], izg_tmax_c=res["izg"].get("tmax_c"), izg_tmin_c=res["izg"].get("tmin_c"),

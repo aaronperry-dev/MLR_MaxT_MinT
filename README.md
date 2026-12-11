@@ -50,3 +50,10 @@ workflow with "rebuild_roads" ticked), then commits them. The page draws them wi
 - Terrain grids: `python tools/build_terrain_web.py` (needs numpy, scipy, pyproj, requests; ~15 min) re-downloads the USGS 3DEP DEM and rebuilds `docs/data/terrain_*.dat` and `terrain.json`. Edit the bbox constants at the top to move the domain.
   Training project (stations, fitting): see `fryeburg_temp_model.zip`. To retrain, replace `model.json`; if the new model uses
   terrain terms other than `dz` / `dhand`, add those grids to `tools/build_terrain_web.py` (LAYERS) or the page will report the missing term.
+
+## High-elevation Tmin and the Gray (GYX) radiosonde
+`predict_live.py` also reads the 12Z KGYX sounding of the analysis day from the IEM RAOB archive and writes a free-air temperature-offset table (vs the IZG ground level, every 50 m) into `latest.json`.
+In the page, Tmin above 1,919 ft (the top of the training stations) is blended from 0 % to 100 % sounding between 1,919 ft and 3,280 ft; Tmax uses the regression alone.
+Why: with 48 sounding-days, soundings did not improve the valley/low-hill fit (Tmax RMSE 1.49 -> 1.45 \u00b0C, Tmin unchanged, nested leave-one-station-out), but at Mount Washington the Tmin bias fell from +7.7 to +0.2 \u00b0C
+(RMSE 9.3 -> 4.8 \u00b0C). If the sounding cannot be fetched the page silently falls back to the regression.
+Defaults: USGS Topo basemap, color contrast x2.

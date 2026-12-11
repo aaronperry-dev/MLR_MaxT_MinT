@@ -64,11 +64,16 @@
   }
 
   /* everything a pixel needs. P: {rows, cols, z, hand, zScale, handStep, refZ, refHand, trainZ0, trainZ1, trainH} */
+  /* Tmin above the training stations: blend the regression with the free-air offset from the Gray (GYX) sounding. C.snd = {z0, step, off[], a, b} */
+  function sndW(S, zm) { return zm <= S.a ? 0 : (zm >= S.b ? 1 : (zm - S.a) / (S.b - S.a)); }
+  function sndOff(S, zm) { const f = (zm - S.z0) / S.step, n = S.off.length - 1; if (f <= 0) return S.off[0]; if (f >= n) return S.off[n]; const i = Math.floor(f), t = f - i; return S.off[i] * (1 - t) + S.off[i + 1] * t; }
+
   function cellValue(P, C, refC, idx) {
     const zm = P.z[idx] / P.zScale, hm = P.hand[idx] * P.handStep;
     const dz = (zm - P.refZ) / 100, dh = (hm - P.refHand) / 50, dz2 = dz * dz, dh2 = dh * dh;
-    const off = C[0] + C[1] * dh + C[2] * dh2 + dz * (C[3] + C[4] * dh + C[5] * dh2) + dz2 * (C[6] + C[7] * dh + C[8] * dh2);
-    return { vF: (refC + off) * 1.8 + 32, offC: off, zm: zm, hm: hm, inTrain: zm >= P.trainZ0 && zm <= P.trainZ1 && hm <= P.trainH };
+    let off = C[0] + C[1] * dh + C[2] * dh2 + dz * (C[3] + C[4] * dh + C[5] * dh2) + dz2 * (C[6] + C[7] * dh + C[8] * dh2), w = 0;
+    if (C.snd && zm > C.snd.a) { w = sndW(C.snd, zm); off = (1 - w) * off + w * sndOff(C.snd, zm); }
+    return { w: w, vF: (refC + off) * 1.8 + 32, offC: off, zm: zm, hm: hm, inTrain: zm >= P.trainZ0 && zm <= P.trainZ1 && hm <= P.trainH };
   }
 
   function tileIndices(z, x, y, size, meta) {
@@ -86,7 +91,7 @@
   function renderTile(buf, ti, P, C, refC, mean, k, lut, dim) {
     const size = ti.rowIdx.length, cols = P.cols;
     const z = P.z, hand = P.hand, zs = P.zScale, hs = P.handStep, rz = P.refZ, rh = P.refHand, z0 = P.trainZ0, z1 = P.trainZ1, th = P.trainH;
-    const c0 = C[0], c1 = C[1], c2 = C[2], c3 = C[3], c4 = C[4], c5 = C[5], c6 = C[6], c7 = C[7], c8 = C[8];
+    const c0 = C[0], c1 = C[1], c2 = C[2], c3 = C[3], c4 = C[4], c5 = C[5], c6 = C[6], c7 = C[7], c8 = C[8], S = C.snd || null, sa = S ? S.a : 1e9;
     let p = 0;
     for (let i = 0; i < size; i++) {
       const r = ti.rowIdx[i];
@@ -95,7 +100,8 @@
         if (r < 0 || c < 0) { buf[p] = 0; continue; }
         const idx = r * cols + c, zm = z[idx] / zs, hm = hand[idx] * hs;
         const dz = (zm - rz) / 100, dh = (hm - rh) / 50, dz2 = dz * dz, dh2 = dh * dh;
-        const off = c0 + c1 * dh + c2 * dh2 + dz * (c3 + c4 * dh + c5 * dh2) + dz2 * (c6 + c7 * dh + c8 * dh2);
+        let off = c0 + c1 * dh + c2 * dh2 + dz * (c3 + c4 * dh + c5 * dh2) + dz2 * (c6 + c7 * dh + c8 * dh2);
+        if (zm > sa) { const w = sndW(S, zm); off = (1 - w) * off + w * sndOff(S, zm); }
         const v = (refC + off) * 1.8 + 32, u = mean + (v - mean) * k;
         const li = lutIndex(u);
         buf[p] = (dim && !(zm >= z0 && zm <= z1 && hm <= th)) ? lut.dim[li] : lut.on[li];
