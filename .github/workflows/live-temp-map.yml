@@ -3,6 +3,7 @@ name: East Fryeburg temperature map
 on:
   schedule:
     - cron: "17 9 * * *"        # 09:17 UTC (~4:17 am EST): previous local day is complete
+    - cron: "25 14 * * *"       # 14:25 UTC: today's 12Z Gray sounding is in, refresh the sounding Tmax forecast
   workflow_dispatch:
     inputs:
       date:
