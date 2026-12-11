@@ -29,13 +29,13 @@
   }
   function pack(rgb, a) { return (((a << 24) | (Math.round(rgb[2]) << 16) | (Math.round(rgb[1]) << 8) | Math.round(rgb[0])) >>> 0); }
 
-  /* mode: 'step1' = ramp in 1 F steps | 'bins5' = literal WPC 5 F bins | 'stretch' = 1-step ramp on a stretched axis */
-  function makeLUT(mode, dimAlpha) {
-    const on = new Uint32Array(256), dim = new Uint32Array(256);
-    for (let i = 0; i < 256; i++) {
-      const u = i - LUT_OFF + 0.5, rgb = mode === 'bins5' ? RAMP[binIndex(u)] : smoothRGB(u);
-      on[i] = pack(rgb, 255); dim[i] = pack(rgb, dimAlpha);
-    }
+  /* Continuous colour: the WPC ramp interpolated between bin centres, looked up in 0.1 F steps (no banding).
+     index = floor((u + 80) * 10), u in F, so the table spans -80 .. 124.8 F */
+  const LUT_N = 2048;
+  function lutIndex(u) { const i = Math.floor((u + LUT_OFF) * 10); return i < 0 ? 0 : (i > LUT_N - 1 ? LUT_N - 1 : i); }
+  function makeLUT(dimAlpha) {
+    const on = new Uint32Array(LUT_N), dim = new Uint32Array(LUT_N);
+    for (let i = 0; i < LUT_N; i++) { const rgb = smoothRGB(i / 10 - LUT_OFF + 0.05); on[i] = pack(rgb, 255); dim[i] = pack(rgb, dimAlpha); }
     return { on: on, dim: dim };
   }
 
@@ -97,7 +97,7 @@
         const dz = (zm - rz) / 100, dh = (hm - rh) / 50, dz2 = dz * dz, dh2 = dh * dh;
         const off = c0 + c1 * dh + c2 * dh2 + dz * (c3 + c4 * dh + c5 * dh2) + dz2 * (c6 + c7 * dh + c8 * dh2);
         const v = (refC + off) * 1.8 + 32, u = mean + (v - mean) * k;
-        let li = Math.floor(u) + LUT_OFF; li = li < 0 ? 0 : (li > 255 ? 255 : li);
+        const li = lutIndex(u);
         buf[p] = (dim && !(zm >= z0 && zm <= z1 && hm <= th)) ? lut.dim[li] : lut.on[li];
       }
     }
@@ -122,5 +122,5 @@
     return { mean: 32, lo: 32, hi: 33, n: 0 };
   }
 
-  return { RAMP, RAMP_HEX, NB, LUT_OFF, binIndex, binLabel, smoothRGB, makeLUT, decodeZ, compileModel, cellValue, tileIndices, renderTile, areaStats };
+  return { RAMP, RAMP_HEX, NB, LUT_OFF, binIndex, binLabel, smoothRGB, lutIndex, makeLUT, decodeZ, compileModel, cellValue, tileIndices, renderTile, areaStats };
 });

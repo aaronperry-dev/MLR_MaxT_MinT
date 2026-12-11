@@ -22,7 +22,7 @@
     return { a: a, u0: u0, u1: u1, v0: v0, v1: v1 };
   };
 
-  const BM = window.BM = { data: null, map: null, cv: null, opt: { lines: true, labels: true }, onReady: null };
+  const BM = window.BM = { data: null, map: null, cv: null, opt: { lines: true, labels: true, roads: true }, onReady: null };
   BM.load = function (url) {
     return fetch(url).then(function (r) { if (!r.ok) throw new Error('basemap.json ' + r.status); return r.json(); }).then(function (d) {
       const pt = function (lat, lon) { return [(lon + 180) / 360, mercY(lat)]; };
@@ -65,8 +65,8 @@
     stroke(g, d.border, { strokeStyle: T.intlCase, lineWidth: 5.2 + 0.3 * k }); stroke(g, d.border, { strokeStyle: T.intl, lineWidth: 2.2 + 0.2 * k });
   }
 
-  function labels(g) {
-    const ctx = g.ctx, z = g.z, boxes = [], d = BM.data;
+  function labels(g, boxes) {
+    const ctx = g.ctx, z = g.z, d = BM.data;
     const P = function (p) { return [p[0] * g.Sx - g.ox, p[1] * g.Sx - g.oy]; };
     const free = function (r) { for (const b of boxes) if (r[0] < b[2] && r[2] > b[0] && r[1] < b[3] && r[3] > b[1]) return false; return true; };
     const inside = function (r) { return r[0] > 4 && r[1] > 4 && r[2] < g.W - 4 && r[3] < g.H - 4; };
@@ -95,14 +95,143 @@
     }
   }
 
+
+  /* ---------------------------------------------------------------- roads: casing + fill by class, route shields, names along the road
+     Data: OpenStreetMap highways (built by tools/build_roads.py into data/roads_major.json and roads_minor.json).  A way is
+     [class, name, [refs], [x0, y0, dx, dy, ...]] with coordinates in 1e-5 degrees, delta coded.  Class: 0 motorway, 1 trunk, 2 primary,
+     3 secondary, 4 tertiary, 5 unclassified (town road), 6 residential.                                                            */
+  const CLS = [   // width px at zoom 10, fill, first zoom shown, first zoom for the name
+    { w: 4.6, fill: '#f2a03c', zmin: 0, zname: 10.5 }, { w: 4.4, fill: '#f5b24d', zmin: 0, zname: 10.5 }, { w: 4.0, fill: '#f8d065', zmin: 0, zname: 10.5 },
+    { w: 3.4, fill: '#ffffff', zmin: 9, zname: 11.5 }, { w: 2.8, fill: '#ffffff', zmin: 10, zname: 12 }, { w: 2.2, fill: '#f4f4f0', zmin: 11.5, zname: 13.5 }, { w: 2.0, fill: '#f4f4f0', zmin: 12, zname: 14 }];
+  const FONT_R = '600 10.5px ' + FONT;
+
+  function parseRef(r) {
+    let m = /^I[ -]?(\d+[A-Z]?)$/.exec(r); if (m) return { t: 'I', n: m[1] };
+    m = /^US[ -]?(\d+[A-Z]?)$/.exec(r); if (m) return { t: 'US', n: m[1] };
+    m = /^(ME|NH|VT|MA)[ -]?(\d+[A-Z]?)$/.exec(r); if (m) return { t: 'ST', s: m[1], n: m[2] };
+    return null;
+  }
+  function decodeRoads(j) {
+    return j.ways.map(function (w) {
+      const p = w[3], pts = []; let x = p[0], y = p[1]; pts.push([x / 1e5, y / 1e5]);
+      for (let i = 2; i < p.length; i += 2) { x += p[i]; y += p[i + 1]; pts.push([x / 1e5, y / 1e5]); }
+      const f = toWorld(pts); f.c = w[0]; f.name = w[1] || ''; f.sh = (w[2] || []).map(parseRef).filter(Boolean); f.refs = w[2] || [];
+      return f;
+    });
+  }
+  BM.roads = [];
+  BM.loadRoads = function (urlMajor, urlMinor) {
+    // The files only exist after the "Build roads" step has run once; if they are missing the page simply has no road layer.
+    const one = function (u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); }).then(function (j) { BM.roads = BM.roads.concat(decodeRoads(j)); BM.roadsLoaded = true; BM.redraw(); }).catch(function () { }); };
+    return Promise.all([one(urlMajor), one(urlMinor)]);
+  };
+
+  function screenPts(f, g) {          // screen polyline plus cumulative length
+    const n = f.a.length / 2, xs = new Float64Array(n), ys = new Float64Array(n), cum = new Float64Array(n);
+    for (let i = 0; i < n; i++) { xs[i] = f.a[2 * i] * g.Sx - g.ox; ys[i] = f.a[2 * i + 1] * g.Sx - g.oy; if (i) cum[i] = cum[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]); }
+    return { xs: xs, ys: ys, cum: cum, len: cum[n - 1], n: n };
+  }
+  function visibleRoads(g) {
+    const z = g.z, m = 60, out = [];
+    for (const f of BM.roads) {
+      if (z < CLS[f.c].zmin) continue;
+      if (f.u1 * g.Sx - g.ox < -m || f.u0 * g.Sx - g.ox > g.W + m || f.v1 * g.Sx - g.oy < -m || f.v0 * g.Sx - g.oy > g.H + m) continue;
+      out.push(f);
+    }
+    return out;
+  }
+  function drawRoads(g) {
+    const vis = visibleRoads(g), ctx = g.ctx, s = Math.max(0.75, Math.min(3.4, 1 + 0.28 * (g.z - 10)));
+    for (let c = 6; c >= 0; c--) {
+      const fs = vis.filter(function (f) { return f.c === c; }); if (!fs.length) continue;
+      stroke(g, fs, { strokeStyle: 'rgba(35,35,35,0.78)', lineWidth: CLS[c].w * s + 1.9 });
+      stroke(g, fs, { strokeStyle: CLS[c].fill, lineWidth: CLS[c].w * s });
+    }
+    g.vis = vis;
+  }
+
+  function shieldPath(ctx, x, y, w, h) {
+    ctx.beginPath(); ctx.moveTo(x - w / 2, y - h / 2 + 4); ctx.quadraticCurveTo(x - w / 4, y - h / 2 - 1, x, y - h / 2 + 2); ctx.quadraticCurveTo(x + w / 4, y - h / 2 - 1, x + w / 2, y - h / 2 + 4);
+    ctx.lineTo(x + w / 2, y + h / 8); ctx.quadraticCurveTo(x + w / 2, y + h / 2 - 3, x, y + h / 2); ctx.quadraticCurveTo(x - w / 2, y + h / 2 - 3, x - w / 2, y + h / 8); ctx.closePath();
+  }
+  function drawShield(ctx, sh, x, y) {          // simplified MUTCD route markers: Interstate (blue shield, red cap), US route (white shield), state route (white circle ME / rounded plate NH)
+    ctx.font = '700 11px ' + FONT; const tw = ctx.measureText(sh.n).width, w = Math.max(sh.t === 'ST' ? 20 : 22, tw + (sh.t === 'ST' ? 8 : 10)), h = sh.t === 'ST' ? 20 : 24;
+    ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (sh.t === 'I') {
+      shieldPath(ctx, x, y, w, h); ctx.fillStyle = '#1b4f9c'; ctx.fill(); ctx.save(); shieldPath(ctx, x, y, w, h); ctx.clip(); ctx.fillStyle = '#c8102e'; ctx.fillRect(x - w / 2, y - h / 2, w, h * 0.33); ctx.restore();
+      shieldPath(ctx, x, y, w, h); ctx.lineWidth = 1.6; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.fillStyle = '#fff'; ctx.fillText(sh.n, x, y + 3);
+    } else if (sh.t === 'US') {
+      shieldPath(ctx, x, y, w, h); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.8; ctx.strokeStyle = '#111'; ctx.stroke(); ctx.fillStyle = '#111'; ctx.fillText(sh.n, x, y + 1.5);
+    } else {
+      ctx.beginPath(); if (sh.s === 'NH') { const r = 4, x0 = x - w / 2, y0 = y - h / 2 + 1, hh = h - 2; ctx.moveTo(x0 + r, y0); ctx.arcTo(x0 + w, y0, x0 + w, y0 + hh, r); ctx.arcTo(x0 + w, y0 + hh, x0, y0 + hh, r); ctx.arcTo(x0, y0 + hh, x0, y0, r); ctx.arcTo(x0, y0, x0 + w, y0, r); ctx.closePath(); }
+      else ctx.ellipse(x, y, Math.max(w, h) / 2, h / 2, 0, 0, 6.2832);
+      ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = '#111'; ctx.stroke(); ctx.fillStyle = '#111'; ctx.fillText(sh.n, x, y + 0.5);
+    }
+    return { w: w, h: h };
+  }
+  function boxFree(boxes, r) { for (const b of boxes) if (r[0] < b[2] && r[2] > b[0] && r[1] < b[3] && r[3] > b[1]) return false; return true; }
+  function pointAt(p, d) {          // position and heading at distance d along a screen polyline
+    let i = 1; while (i < p.n - 1 && p.cum[i] < d) i++;
+    const seg = p.cum[i] - p.cum[i - 1] || 1, t = (d - p.cum[i - 1]) / seg;
+    return { x: p.xs[i - 1] + (p.xs[i] - p.xs[i - 1]) * t, y: p.ys[i - 1] + (p.ys[i] - p.ys[i - 1]) * t, i: i };
+  }
+
+  function annotateRoads(g, boxes) {
+    const ctx = g.ctx, z = g.z, vis = g.vis || [], m = 30, placed = {};
+    const inside = function (x, y) { return x > m && y > m && x < g.W - m && y < g.H - m; };
+    // 1. route shields, larger roads first, repeated about every 330 px, never twice within 260 px of the same number
+    if (z >= 10) {
+      vis.slice().sort(function (a, b) { return a.c - b.c; }).forEach(function (f, fi) {
+        if (!f.sh.length || f.c > 4) return;
+        const p = screenPts(f, g); if (p.len < 40) return;
+        for (let d = 40 + (fi * 53) % 160; d < p.len - 20; d += 330) {
+          const q = pointAt(p, d); if (!inside(q.x, q.y)) continue;
+          const sizes = f.sh.map(function (sh) { ctx.font = '700 11px ' + FONT; return Math.max(22, ctx.measureText(sh.n).width + 10); }), tot = sizes.reduce(function (a, b) { return a + b + 2; }, -2);
+          const r = [q.x - tot / 2 - 2, q.y - 14, q.x + tot / 2 + 2, q.y + 14];
+          if (!boxFree(boxes, r)) continue;
+          const key = f.sh.map(function (s) { return s.t + s.n; }).join('/'); let near = false;
+          (placed[key] = placed[key] || []).forEach(function (o) { if (Math.hypot(o[0] - q.x, o[1] - q.y) < 260) near = true; });
+          if (near) continue;
+          let x = q.x - tot / 2; f.sh.forEach(function (sh, k) { drawShield(ctx, sh, x + sizes[k] / 2, q.y); x += sizes[k] + 2; });
+          boxes.push(r); placed[key].push([q.x, q.y]);
+        }
+      });
+    }
+    // 2. road names, set along the road where it is straight enough, upright, one per ~420 px
+    ctx.font = FONT_R; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = 3;
+    const done = {};
+    vis.slice().sort(function (a, b) { return a.c - b.c; }).forEach(function (f, fi) {
+      const label = f.name || (f.c <= 4 ? f.refs[0] : ''); if (!label || z < CLS[f.c].zname) return;
+      const p = screenPts(f, g), tw = ctx.measureText(label).width; if (p.len < tw + 30) return;
+      for (let d = tw / 2 + 24 + (fi * 37) % 120; d < p.len - tw / 2 - 12; d += Math.max(420, tw * 2.5)) {
+        const a = pointAt(p, d - tw / 2), b = pointAt(p, d + tw / 2), c = pointAt(p, d);
+        if (!inside(c.x, c.y)) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1; let dev = 0;
+        for (let i = a.i; i < b.i; i++) dev = Math.max(dev, Math.abs((p.xs[i] - a.x) * dy - (p.ys[i] - a.y) * dx) / L);
+        if (dev > 5 || L < tw * 0.9) continue;          // bend too sharp for the text
+        let ang = Math.atan2(dy, dx); if (ang > Math.PI / 2) ang -= Math.PI; else if (ang < -Math.PI / 2) ang += Math.PI;
+        const hw = tw / 2 + 3, hh = 8, ex = Math.abs(Math.cos(ang)) * hw + Math.abs(Math.sin(ang)) * hh, ey = Math.abs(Math.sin(ang)) * hw + Math.abs(Math.cos(ang)) * hh;
+        const r = [c.x - ex, c.y - ey, c.x + ex, c.y + ey];
+        if (!boxFree(boxes, r)) continue;
+        const dkey = label + Math.round(c.x / 200) + ':' + Math.round(c.y / 200); if (done[dkey]) continue; done[dkey] = 1;
+        ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(ang); ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.strokeText(label, 0, 0); ctx.fillStyle = '#1f2a33'; ctx.fillText(label, 0, 0); ctx.restore();
+        boxes.push(r);
+      }
+    });
+  }
+
   let queued = false;
   BM.redraw = function () {
     if (!BM.map || !BM.cv || queued) return; queued = true;
     requestAnimationFrame(function () {
-      queued = false; const g = geom(BM.cv, 0.25);
-      if (!BM.data) return;
-      if (BM.opt.lines) lines(g);
-      if (BM.opt.labels) labels(g);
+      queued = false; const g = geom(BM.cv, 0.25), boxes = [];
+      if (BM.opt.roads && BM.roads.length) drawRoads(g);
+      if (BM.data && BM.opt.lines) lines(g);
+      if (BM.data && BM.opt.labels) labels(g, boxes);
+      if (BM.opt.roads && BM.roads.length) annotateRoads(g, boxes);
+      const o = BM.map.layerPointToContainerPoint(L.DomUtil.getPosition(BM.cv));
+      BM.boxes = boxes.map(function (r) { return [r[0] + o.x, r[1] + o.y, r[2] + o.x, r[3] + o.y]; });          // where names and shields are, in screen pixels, so the cell values keep clear of them
+      if (BM.onDraw) BM.onDraw();
     });
   };
   /* a Leaflet layer per feature group, so each appears in the layers control with its own tick box */

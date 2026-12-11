@@ -93,7 +93,7 @@ def main():
     res = dict(date=day.isoformat(), generated_utc=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%MZ"),
                doy=day.timetuple().tm_yday, izg={}, inputs={"dtr_c": round(dtr_c, 2), "dtr_source": dtr_src},
                tmax=None, tmin=None,
-               model={t: dict(coef=model[t]["coef"], rmse_c=model[t]["rmse_c"]) for t in ("tmax", "tmin")},
+               model={t: model[t] for t in ("tmax", "tmin")},
                training_range=dict(wind_kt=dict(tmax=[0.6, 10.5], tmin=[0.0, 7.6]), dtr_c=[5.0, 25.0]))
     for tgt, hours, fn in (("tmax", TMAX_HOURS, "max"), ("tmin", TMIN_HOURS, "min")):
         t_ref = window_extreme(o, hours, fn, MIN_HRS[tgt])
