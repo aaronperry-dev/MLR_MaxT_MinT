@@ -8,11 +8,16 @@ on:
       date:
         description: "Local (EST) day to analyse, YYYY-MM-DD. Blank = previous day."
         required: false
+      rebuild_roads:
+        description: "Re-download the OpenStreetMap roads (normally done once, when the road files are missing)."
+        type: boolean
+        default: false
   push:                          # redeploy when you change the page, model or workflow
     branches: [main]
     paths:
       - "docs/**"
       - "predict_live.py"
+      - "tools/build_roads.py"
       - "model.json"
       - ".github/workflows/live-temp-map.yml"
 
@@ -42,6 +47,11 @@ jobs:
         env:
           INPUT_DATE: ${{ github.event.inputs.date }}
         run: python predict_live.py ${INPUT_DATE:+--date "$INPUT_DATE"}
+
+      - name: Build roads from OpenStreetMap (once, or when requested)
+        if: ${{ hashFiles('docs/data/roads_major.json') == '' || github.event.inputs.rebuild_roads == 'true' }}
+        continue-on-error: true            # if Overpass is busy the map still deploys; the next run tries again
+        run: python tools/build_roads.py
 
       - name: Commit data (keeps history.csv)
         run: |
