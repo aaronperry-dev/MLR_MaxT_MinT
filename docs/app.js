@@ -163,14 +163,17 @@
     const legend = L.control({ position: 'bottomright' });
     legend.onAdd = function () { const d = L.DomUtil.create('div', 'box legend'); d.id = 'legend'; L.DomEvent.disableClickPropagation(d); return d; };
     legend.addTo(B.map);
-    function niceStep(range) { const want = range / 5, c = [0.5, 1, 2, 5, 10]; for (const s of c) if (s >= want) return s; return 20; }
+    function niceStep(range) { const want = range / 8, c = [0.5, 1, 2, 5, 10, 20, 25, 50]; for (const s of c) if (s >= want) return s; return 100; }
     function drawLegend() {
-      const lo = shared.lo, hi = shared.hi, stops = [];
-      for (let i = 0; i <= 24; i++) { const v = lo + (hi - lo) * i / 24, rgb = E.smoothRGB(shared.mean + (v - shared.mean) * shared.k); stops.push('rgb(' + Math.round(rgb[0]) + ',' + Math.round(rgb[1]) + ',' + Math.round(rgb[2]) + ')'); }
-      const step = niceStep(hi - lo); let ticks = '';
-      for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks += '<span style="bottom:' + ((v - lo) / (hi - lo) * 100).toFixed(1) + '%">' + (Math.round(v * 10) / 10) + '</span>';
-      $('#legend').innerHTML = '<div class="lt">Temperature (°F)<br><small>same scale on both maps</small></div><div class="lg"><div class="bar" style="background:linear-gradient(to top,' + stops.join(',') + ')"></div><div class="tk">' + ticks + '</div></div>' +
-        (state.contrast > 1 ? '<div class="lf">contrast ×' + state.contrast.toFixed(1) + ' about ' + shared.mean.toFixed(1) + ' °F</div>' : '');
+      // the WHOLE WPC ramp (colour scale -45..105 F), not just the predicted values; tick labels are the real temperatures that map to each colour
+      const uLo = -45, uHi = 105, k = shared.k, m = shared.mean, stops = [];
+      for (let i = 0; i <= 60; i++) { const u = uLo + (uHi - uLo) * i / 60, rgb = E.smoothRGB(u); stops.push('rgb(' + Math.round(rgb[0]) + ',' + Math.round(rgb[1]) + ',' + Math.round(rgb[2]) + ')'); }
+      const vOf = function (u) { return m + (u - m) / k; }, uOf = function (v) { return m + (v - m) * k; }, pct = function (u) { return ((u - uLo) / (uHi - uLo) * 100); };
+      const vLo = vOf(uLo), vHi = vOf(uHi), step = niceStep(vHi - vLo); let ticks = '';
+      for (let v = Math.ceil(vLo / step) * step; v <= vHi + 1e-9; v += step) ticks += '<span style="bottom:' + pct(uOf(v)).toFixed(1) + '%">' + (Math.round(v * 10) / 10) + '</span>';
+      const b1 = Math.max(0, pct(uOf(shared.lo))), b2 = Math.min(100, pct(uOf(shared.hi)));
+      $('#legend').innerHTML = '<div class="lt">Temperature (\u00b0F)<br><small>same scale on both maps</small></div><div class="lg"><div class="bar" style="background:linear-gradient(to top,' + stops.join(',') + ')"><div class="rng" style="bottom:' + b1.toFixed(1) + '%;height:' + Math.max(1.5, b2 - b1).toFixed(1) + '%"></div></div><div class="tk">' + ticks + '</div></div>' +
+        '<div class="lf"><span class="sw"></span> range on these maps' + (k > 1 ? '<br>contrast \u00d7' + k.toFixed(1) + ' about ' + m.toFixed(1) + ' \u00b0F' : '') + '</div>';
     }
 
     /* ---- model fit (R2) and equations, imperial ---- */

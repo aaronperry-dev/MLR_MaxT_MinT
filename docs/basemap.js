@@ -156,7 +156,7 @@
     ctx.lineTo(x + w / 2, y + h / 8); ctx.quadraticCurveTo(x + w / 2, y + h / 2 - 3, x, y + h / 2); ctx.quadraticCurveTo(x - w / 2, y + h / 2 - 3, x - w / 2, y + h / 8); ctx.closePath();
   }
   function drawShield(ctx, sh, x, y) {          // simplified MUTCD route markers: Interstate (blue shield, red cap), US route (white shield), state route (white circle ME / rounded plate NH)
-    ctx.font = '700 11px ' + FONT; const tw = ctx.measureText(sh.n).width, w = Math.max(sh.t === 'ST' ? 20 : 22, tw + (sh.t === 'ST' ? 8 : 10)), h = sh.t === 'ST' ? 20 : 24;
+    ctx.font = '700 11px ' + FONT; const tw = ctx.measureText(sh.n).width; let w = Math.max(sh.t === 'ST' ? 20 : 22, tw + (sh.t === 'ST' ? 8 : 10)), h = sh.t === 'ST' ? 20 : 24;
     ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if (sh.t === 'I') {
       shieldPath(ctx, x, y, w, h); ctx.fillStyle = '#1b4f9c'; ctx.fill(); ctx.save(); shieldPath(ctx, x, y, w, h); ctx.clip(); ctx.fillStyle = '#c8102e'; ctx.fillRect(x - w / 2, y - h / 2, w, h * 0.33); ctx.restore();
@@ -164,9 +164,13 @@
     } else if (sh.t === 'US') {
       shieldPath(ctx, x, y, w, h); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.8; ctx.strokeStyle = '#111'; ctx.stroke(); ctx.fillStyle = '#111'; ctx.fillText(sh.n, x, y + 1.5);
     } else {
-      ctx.beginPath(); if (sh.s === 'NH') { const r = 4, x0 = x - w / 2, y0 = y - h / 2 + 1, hh = h - 2; ctx.moveTo(x0 + r, y0); ctx.arcTo(x0 + w, y0, x0 + w, y0 + hh, r); ctx.arcTo(x0 + w, y0 + hh, x0, y0 + hh, r); ctx.arcTo(x0, y0 + hh, x0, y0, r); ctx.arcTo(x0, y0, x0 + w, y0, r); ctx.closePath(); }
-      else ctx.ellipse(x, y, Math.max(w, h) / 2, h / 2, 0, 0, 6.2832);
-      ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = '#111'; ctx.stroke(); ctx.fillStyle = '#111'; ctx.fillText(sh.n, x, y + 0.5);
+      ctx.beginPath();
+      if (sh.s === 'NH') { const r = 4, x0 = x - w / 2, y0 = y - h / 2 + 1, hh = h - 2; ctx.moveTo(x0 + r, y0); ctx.arcTo(x0 + w, y0, x0 + w, y0 + hh, r); ctx.arcTo(x0 + w, y0 + hh, x0, y0 + hh, r); ctx.arcTo(x0, y0 + hh, x0, y0, r); ctx.arcTo(x0, y0, x0 + w, y0, r); ctx.closePath(); }
+      else {                                   // Maine: plain black-on-white marker (as in the Commons "Maine x.svg" set) - square for 1-2 digits (24x24 in), wider for 3 digits (30x24 in)
+        const mw = sh.n.length >= 3 ? 28 : 22, mh = 22, r = 2.6, x0 = x - mw / 2, y0 = y - mh / 2; w = mw; h = mh;
+        ctx.moveTo(x0 + r, y0); ctx.arcTo(x0 + mw, y0, x0 + mw, y0 + mh, r); ctx.arcTo(x0 + mw, y0 + mh, x0, y0 + mh, r); ctx.arcTo(x0, y0 + mh, x0, y0, r); ctx.arcTo(x0, y0, x0 + mw, y0, r); ctx.closePath();
+      }
+      ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = sh.s === 'NH' ? 1.6 : 2; ctx.strokeStyle = '#111'; ctx.stroke(); ctx.fillStyle = '#111'; ctx.fillText(sh.n, x, y + 0.5);
     }
     return { w: w, h: h };
   }
@@ -187,7 +191,7 @@
         const p = screenPts(f, g); if (p.len < 40) return;
         for (let d = 40 + (fi * 53) % 160; d < p.len - 20; d += 330) {
           const q = pointAt(p, d); if (!inside(q.x, q.y)) continue;
-          const sizes = f.sh.map(function (sh) { ctx.font = '700 11px ' + FONT; return Math.max(22, ctx.measureText(sh.n).width + 10); }), tot = sizes.reduce(function (a, b) { return a + b + 2; }, -2);
+          const sizes = f.sh.map(function (sh) { ctx.font = '700 11px ' + FONT; return (sh.t === 'ST' && sh.s !== 'NH') ? (sh.n.length >= 3 ? 28 : 22) : Math.max(22, ctx.measureText(sh.n).width + 10); }), tot = sizes.reduce(function (a, b) { return a + b + 2; }, -2);
           const r = [q.x - tot / 2 - 2, q.y - 14, q.x + tot / 2 + 2, q.y + 14];
           if (!boxFree(boxes, r)) continue;
           const key = f.sh.map(function (s) { return s.t + s.n; }).join('/'); let near = false;

@@ -64,3 +64,8 @@ A second scheduled run (14:25 UTC, after the 12Z Gray sounding) computes the SPC
 The panel's "Show this forecast on the Tmax map" button feeds that value, with median wind/sky, into the Tmax model.
 Expected site error is about 5.7 °F, versus 2.7 °F for the analysis with the airport observation; adding MaxT to the analysis gains only about 1 %.
 Test scripts: `tools/raob_test.py`, `tools/blend_test.py`.
+
+## Route markers and legend
+Maine state routes are drawn as the plain black-on-white marker used in Maine (the Commons "Maine x.svg" style, which the Wikipedia highway-system article describes as black-on-white, nearly identical to Massachusetts):
+a rounded square for 1–2 digit routes and a wider rectangle for 3 digits (MaineDOT sizes 24×24 in and 30×24 in). New Hampshire routes use a rounded plate, US routes a white shield, Interstates the blue/red shield.
+The legend shows the whole WPC color ramp (−45 to 105 on the color scale), not just the predicted range; the boxed section marks the range actually present on the maps. With "Color contrast" above ×1 the tick labels are the real °F that each color stands for.

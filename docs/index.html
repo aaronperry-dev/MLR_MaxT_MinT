@@ -29,15 +29,17 @@
   .panel button { margin-top: 6px; }
   #warn, .warn { color: #b45309; margin-top: 4px; }
   .legend .lt { font-weight: 600; margin-bottom: 4px; }
-  .legend .lg { display: flex; height: 150px; }
-  .legend .bar { width: 16px; border: 1px solid rgba(0,0,0,.4); }
+  .legend .lg { display: flex; height: 200px; }
+  .legend .bar { width: 16px; border: 1px solid rgba(0,0,0,.4); position: relative; }
+  .legend .rng { position: absolute; left: -3px; right: -3px; border: 2px solid #000; box-sizing: border-box; box-shadow: 0 0 0 1px #fff; }
+  .legend .sw { display: inline-block; width: 10px; height: 7px; border: 2px solid #000; vertical-align: middle; }
   .legend .tk { position: relative; width: 38px; margin-left: 4px; }
   .legend .tk span { position: absolute; left: 0; transform: translateY(50%); line-height: 1; color: #111; font-size: 11px; }
   .legend .lf { display: block; margin-top: 4px; color: #555; max-width: 120px; }
   #fit { font-size: 12px; } #fitbox { max-height: 42vh; overflow: auto; margin-top: 4px; font-size: 11px; }
   #fitbox table { border-collapse: collapse; width: 100%; } #fitbox td, #fitbox th { text-align: left; padding: 1px 3px 1px 0; vertical-align: top; } #fitbox td:last-child { text-align: right; white-space: nowrap; }
   #fitbox pre { font: 10.5px/1.35 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; background: #f3f3ee; padding: 5px; border-radius: 4px; }
-  .legend.compact { font-size: 10px; padding: 4px 6px; } .legend.compact .lg { height: 110px; }
+  .legend.compact { font-size: 10px; padding: 4px 6px; } .legend.compact .lg { height: 130px; }
   @media (max-width: 800px) {
     .leaflet-bottom.leaflet-left .panel { margin-bottom: 34px; }      /* keep clear of the wrapped attribution strip */
     .leaflet-control-attribution { font-size: 9px; max-width: 78vw; }
