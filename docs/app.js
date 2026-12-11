@@ -30,17 +30,19 @@
     const bounds = L.latLngBounds(meta.bounds);
 
     function inp(t) {
-      const ok = latest[t] && latest[t].status === 'ok', i = (latest.inputs && latest.inputs[t]) || {};
-      return { izgF: ok ? latest.izg[t + '_f'] : 32, wind: i.wind_kt != null ? i.wind_kt : 3, clr: i.clear_frac != null ? i.clear_frac : 0.5 };      // wind kept in knots internally (what the model was fitted in)
+      const st = latest[t] && latest[t].status, ok = st === 'ok', i = (latest.inputs && latest.inputs[t]) || {}, fc = st === 'forecast' && latest.forecast;
+      return { izgF: ok ? latest.izg[t + '_f'] : (fc ? fc.izg_tmax_f : 32), wind: i.wind_kt != null ? i.wind_kt : 3, clr: i.clear_frac != null ? i.clear_frac : 0.5 };      // wind kept in knots internally (what the model was fitted in)
     }
+    const fcMode = !!(latest.tmax && latest.tmax.status === 'forecast' && latest.forecast);
+    const tmaxTitle = function (isFc) { return isFc ? '<b>Maximum temperature</b> \u00b7 Tmax FORECAST for ' + latest.forecast.date + ' (Gray 12Z sounding, \u00b1' + latest.tmax.typical_error_f + ' \u00b0F)' : '<b>Maximum temperature</b> \u00b7 Tmax (' + WIN.tmax + ')'; };
     const defaults = { dtrF: latest.inputs.dtr_c * 1.8, tmax: inp('tmax'), tmin: inp('tmin') };
-    const state = { opacity: 0.85, dim: false, contrast: 2, dtrF: defaults.dtrF, tmax: Object.assign({}, defaults.tmax), tmin: Object.assign({}, defaults.tmin) };
+    const state = { opacity: 0.85, dim: false, contrast: 1, dtrF: defaults.dtrF, tmax: Object.assign({}, defaults.tmax), tmin: Object.assign({}, defaults.tmin) };
     const shared = { lo: 32, hi: 45, mean: 38, k: 1, lut: null };      // ONE colour scale for both maps
 
     /* ---- header ---- */
     const err = function (t) { return (latest[t] && latest[t].typical_error_f != null) ? '±' + latest[t].typical_error_f : '?'; };
     const dp = latest.date.split('-').map(Number), dlab = new Date(dp[0], dp[1] - 1, dp[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    let sub = 'Terrain-adjusted Tmax and Tmin \u00b7 10 m USGS 3DEP grid, 22.7 \u00d7 20.5 mi \u00b7 Analysis for ' + (latest.partial_day ? 'today, ' : 'the last completed day, ') + dlab + ' \u00b7 IZG Tmax ' + (latest.izg.tmax_f != null ? latest.izg.tmax_f + ' °F' : 'n/a') +
+    let sub = 'Terrain-adjusted Tmax and Tmin \u00b7 10 m USGS 3DEP grid, 22.7 \u00d7 20.5 mi \u00b7 Analysis for ' + (latest.partial_day ? 'today, ' : 'the last completed day, ') + dlab + ' \u00b7 IZG Tmax ' + (latest.izg.tmax_f != null ? latest.izg.tmax_f + ' °F' : (fcMode ? latest.forecast.izg_tmax_f + ' °F (sounding forecast)' : 'n/a')) +
       ' / Tmin ' + (latest.izg.tmin_f != null ? latest.izg.tmin_f + ' °F' : 'n/a') + ' · typical error ' + err('tmax') + ' / ' + err('tmin') + ' °F · updated ' + latest.generated_utc;
     const ageH = (Date.now() - Date.parse(latest.generated_utc.replace(' ', 'T'))) / 36e5;
     if (ageH > 48) sub += ' · ⚠ data is ' + Math.round(ageH / 24) + ' days old';
@@ -188,7 +190,7 @@
     const legend = L.control({ position: 'bottomright' });
     legend.onAdd = function () { const d = L.DomUtil.create('div', 'box legend'); d.id = 'legend'; L.DomEvent.disableClickPropagation(d); return d; };
     legend.addTo(B.map);
-    function niceStep(range) { const want = range / 8, c = [0.5, 1, 2, 5, 10, 20, 25, 50]; for (const s of c) if (s >= want) return s; return 100; }
+    function niceStep(range) { const want = range / ($('#legend').classList.contains('compact') ? 7 : 15), c = [0.5, 1, 2, 5, 10, 20, 25, 50]; for (const s of c) if (s >= want) return s; return 100; }
     function drawLegend() {
       // the WHOLE WPC ramp (colour scale -45..105 F), not just the predicted values; tick labels are the real temperatures that map to each colour
       const uLo = -45, uHi = 105, k = shared.k, m = shared.mean, stops = [];
@@ -197,7 +199,7 @@
       const vLo = vOf(uLo), vHi = vOf(uHi), step = niceStep(vHi - vLo); let ticks = '';
       for (let v = Math.ceil(vLo / step) * step; v <= vHi + 1e-9; v += step) ticks += '<span style="bottom:' + pct(uOf(v)).toFixed(1) + '%">' + (Math.round(v * 10) / 10) + '</span>';
       $('#legend').innerHTML = '<div class="lt">Temperature (\u00b0F)<br><small>same scale on both maps</small></div><div class="lg"><div class="bar" style="background:linear-gradient(to top,' + stops.join(',') + ')"></div><div class="tk">' + ticks + '</div></div>' +
-        (k > 1 ? '<div class="lf">contrast \u00d7' + k.toFixed(1) + ' about ' + m.toFixed(1) + ' \u00b0F</div>' : '');
+        (k > 1 ? '<div class="lf">colors exaggerated \u00d7' + k.toFixed(1) + ' about ' + m.toFixed(1) + ' \u00b0F (set contrast to \u00d71 for the standard WPC scale)</div>' : '<div class="lf">standard WPC scale</div>');
     }
 
     /* ---- model fit (R2) and equations, imperial ---- */
@@ -235,10 +237,10 @@
       const d = L.DomUtil.create('div', 'box panel');
       d.innerHTML = '<details id="ctl"' + (window.innerWidth >= 800 ? ' open' : '') + '><summary><b>Controls &amp; model fit</b></summary>' +
         '<div class="row">Opacity <input id="op" type="range" min="10" max="100" value="85"></div>' +
-        '<div class="row">Color contrast <b id="v_ct">×2.0</b><input id="ct" type="range" min="1" max="8" step="0.5" value="2"></div>' +
+        '<div class="row">Color contrast <b id="v_ct">×1.0 (true scale)</b><input id="ct" type="range" min="1" max="8" step="0.5" value="1"></div>' +
         '<div class="row"><label><input type="checkbox" id="dim"> Fade terrain above 1,919 ft (beyond the training stations)</label></div>' +
         '<div id="areaRange" class="row"></div>' +
-        (latest.forecast ? '<div id="fc" class="row"><b>Sounding forecast (' + latest.forecast.date + ')</b><br>Gray 12Z MaxT ' + latest.forecast.maxt_f + ' \u00b0F \u2192 airport Tmax \u2248 ' + latest.forecast.izg_tmax_f + ' \u00b0F (typical error \u00b1' + latest.forecast.rmse_f + ' \u00b0F, larger than the analysis)<br><button id="applyfc" type="button">Show this forecast on the Tmax map</button></div>' : '') + 
+        (latest.forecast && !fcMode ? '<div id="fc" class="row"><b>Sounding forecast (' + latest.forecast.date + ')</b><br>Gray 12Z MaxT ' + latest.forecast.maxt_f + ' \u00b0F \u2192 airport Tmax \u2248 ' + latest.forecast.izg_tmax_f + ' \u00b0F (typical error \u00b1' + latest.forecast.rmse_f + ' \u00b0F, larger than the analysis)<br><button id="applyfc" type="button">Show this forecast on the Tmax map</button></div>' : '') + 
         '<details><summary>What-if inputs</summary>' + wi('tmax') + wi('tmin') +
         '<label>IZG day range <b id="v_dtr"></b><input id="s_dtr" type="range" min="9" max="108" step="1"></label>' +
         '<button id="reset" type="button">Reset to latest</button></details>' +
@@ -270,16 +272,17 @@
     });
     bind('#s_dtr', function (v) { state.dtrF = v; });
     $('#op').addEventListener('input', function (e) { state.opacity = e.target.value / 100; prods.forEach(function (p) { p.grid.setOpacity(state.opacity); }); });
-    $('#ct').addEventListener('input', function (e) { state.contrast = parseFloat(e.target.value); $('#v_ct').textContent = '×' + state.contrast.toFixed(1); schedule(); });
+    $('#ct').addEventListener('input', function (e) { state.contrast = parseFloat(e.target.value); $('#v_ct').textContent = '×' + state.contrast.toFixed(1) + (state.contrast === 1 ? ' (true scale)' : ''); schedule(); });
     $('#dim').addEventListener('change', function (e) { state.dim = e.target.checked; prods.forEach(function (p) { p.grid.redraw(); }); });
-    $('#reset').addEventListener('click', function () { A.title.innerHTML = '<b>Maximum temperature</b> \u00b7 Tmax (' + WIN.tmax + ')'; state.dtrF = defaults.dtrF; state.tmax = Object.assign({}, defaults.tmax); state.tmin = Object.assign({}, defaults.tmin); syncSliders(); recompute(); });
+    $('#reset').addEventListener('click', function () { A.title.innerHTML = tmaxTitle(fcMode); state.dtrF = defaults.dtrF; state.tmax = Object.assign({}, defaults.tmax); state.tmin = Object.assign({}, defaults.tmin); syncSliders(); recompute(); });
 
-    if (latest.forecast) $('#applyfc').addEventListener('click', function () {
+    if (latest.forecast && !fcMode) $('#applyfc').addEventListener('click', function () {
       const f = latest.forecast; state.tmax.izgF = f.izg_tmax_f; state.tmax.wind = f.wind_kt; state.tmax.clr = f.clear_frac;
       A.title.innerHTML = '<b>Maximum temperature</b> \u00b7 Tmax FORECAST for ' + f.date + ' (from Gray 12Z sounding, \u00b1' + f.rmse_f + ' \u00b0F)';
       syncSliders(); recompute();
     });
     syncSliders(); recompute();
+    if (fcMode) A.title.innerHTML = tmaxTitle(true);
     if (window.innerWidth < 800) $('#legend').classList.add('compact');
     window.addEventListener('resize', function () { prods.forEach(function (p) { p.map.invalidateSize(); }); });
     setTimeout(function () { prods.forEach(function (p) { p.map.invalidateSize(); }); B.map.setView(A.map.getCenter(), A.map.getZoom(), { animate: false }); }, 50);

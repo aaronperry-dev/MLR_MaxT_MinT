@@ -57,7 +57,7 @@ workflow with "rebuild_roads" ticked), then commits them. The page draws them wi
 In the page, Tmin above 1,919 ft (the top of the training stations) is blended from 0 % to 100 % sounding between 1,919 ft and 3,280 ft; Tmax uses the regression alone.
 Why: with 48 sounding-days, soundings did not improve the valley/low-hill fit (Tmax RMSE 1.49 -> 1.45 °C, Tmin unchanged, nested leave-one-station-out), but at Mount Washington the Tmin bias fell from +7.7 to +0.2 °C
 (RMSE 9.3 -> 4.8 °C). If the sounding cannot be fetched the page silently falls back to the regression.
-Defaults: USGS Topo basemap, color contrast x2.
+Defaults: USGS Topo basemap, color contrast x1 (the legend spans the full standard WPC scale, -45 to 105 F; raise the contrast slider to exaggerate small differences).
 
 ## Sounding MaxT forecast (optional)
 A second scheduled run (14:25 UTC, after the 12Z Gray sounding) computes the SPC/SHARPpy-style MaxT from the radiosonde, calibrates it to the airport window Tmax
@@ -80,7 +80,7 @@ The legend shows the whole WPC color ramp (−45 to 105 on the color scale), not
 * **Speed:** the Tmax and Tmin maps share one overlay drawing (painted once and copied), the vector overlays repaint only when a pan or zoom ends, the twin map no longer repaints while it follows, hover updates are limited to one per frame and suspended while dragging, and the overlay bitmaps are smaller and reused.
 
 ## Which day is analysed
-Tmin (08-12Z) and Tmax (16-22Z) windows are both over by 6 pm local standard time, so the 23:35 UTC run analyses **today** (its diurnal range is the day so far); the 09:17 UTC run analyses the last completed day. The page says which one it is showing.
+From 08:00 local standard time the runs analyse **today**: the Tmin window (08-12Z) is over, so Tmin is observed, while Tmax (window 16-22Z) is the **forecast** from the Gray 12Z sounding (calibrated MaxT, typical error about 5.9 F) until the window has finished at 23Z (the 23:35 UTC run uses observed Tmax). Before 08:00 the last completed day is shown. If today's sounding is missing the page falls back to the last completed day. The page header and the Tmax map title say which is shown.
 Contours are off by default (toggle them in the layers box); the tooltip shows temperature and elevation only.
 
 ## Roads (Esri) and the high-elevation Tmin profile

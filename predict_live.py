@@ -152,27 +152,40 @@ def fetch_anchor(day):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--date", help="local (EST) day to analyse, YYYY-MM-DD; default = previous completed day")
+    ap.add_argument("--date", help="local (EST) day to analyse, YYYY-MM-DD; default = today from 08:00 LST (Tmax forecast until 23Z), else the previous day")
     ap.add_argument("--forecast-date", help="UTC day whose 12Z sounding drives the Tmax forecast (default: today, only after 13Z)")
     ap.add_argument("--outdir", default=str(ROOT / "docs"))
     a = ap.parse_args()
     out = Path(a.outdir) / "data"
     out.mkdir(parents=True, exist_ok=True)
-    now_lst = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=5)                 # local standard time
-    # Both UTC windows (Tmin 08-12Z, Tmax 16-22Z) are over by 18:00 LST, so from then on today can be analysed (its diurnal range is the day so far);
-    # earlier in the day the last completed day is used.
+    now = dt.datetime.now(dt.timezone.utc)
+    now_lst = now - dt.timedelta(hours=5)                                              # local standard time
+    today = now_lst.date()
+    # The Tmin window (08-12Z) is over by 08:00 LST, so from then on TODAY is analysed: Tmin from observations and, until the Tmax window (16-22Z)
+    # has finished (23Z), Tmax from the Gray 12Z sounding forecast. Earlier than 08:00 LST the last completed day is used.
     day = (dt.datetime.strptime(a.date, "%Y-%m-%d").date() if a.date
-           else (now_lst.date() if now_lst.hour >= 18 else now_lst.date() - dt.timedelta(days=1)))
+           else (today if now_lst.hour >= 8 else today - dt.timedelta(days=1)))
+    pending = (day == today and now.hour < 23)                                         # today's Tmax not observed yet
+    fday = dt.datetime.strptime(a.forecast_date, "%Y-%m-%d").date() if a.forecast_date else (day if pending else (now.date() if now.hour >= 13 else None))
+    fc = fetch_forecast(fday) if fday else None
+    if pending and fc is None:                                                         # no sounding yet: fall back to the last completed day
+        day, pending = today - dt.timedelta(days=1), False
+        fday = now.date() if now.hour >= 13 else None
+        fc = fetch_forecast(fday) if fday else None
 
     model = json.load(open(ROOT / "model.json"))
     o = fetch_obs(day)
     dtr_c, dtr_src = local_day_dtr_c(o, day)
-    res = dict(date=day.isoformat(), partial_day=(day == now_lst.date()), generated_utc=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%MZ"),
+    res = dict(date=day.isoformat(), partial_day=(day == today), generated_utc=now.strftime("%Y-%m-%d %H:%MZ"),
                doy=day.timetuple().tm_yday, izg={}, inputs={"dtr_c": round(dtr_c, 2), "dtr_source": dtr_src},
                tmax=None, tmin=None,
                model={t: model[t] for t in ("tmax", "tmin")},
                training_range=dict(wind_kt=dict(tmax=[0.6, 10.5], tmin=[0.0, 7.6]), dtr_c=[5.0, 25.0]))
     for tgt, hours, fn in (("tmax", TMAX_HOURS, "max"), ("tmin", TMIN_HOURS, "min")):
+        if tgt == "tmax" and pending:                                                  # forecast Tmax: airport value from the sounding, typical regime
+            res["inputs"]["tmax"] = dict(wind_kt=fc["wind_kt"], clear_frac=fc["clear_frac"])
+            res["tmax"] = dict(status="forecast", typical_error_f=round(((model["tmax"]["rmse_c"] * 1.8) ** 2 + fc["rmse_f"] ** 2) ** 0.5, 1))
+            continue
         t_ref = window_extreme(o, hours, fn, MIN_HRS[tgt])
         wind, clr = regime(o, tgt)
         res["inputs"][tgt] = dict(wind_kt=round(wind, 1) if wind == wind else None,
@@ -183,9 +196,10 @@ def main():
         res["izg"][tgt + "_c"] = round(t_ref, 2)
         res["izg"][tgt + "_f"] = round(t_ref * 1.8 + 32, 1)
         res[tgt] = dict(status="ok", typical_error_f=round(model[tgt]["rmse_c"] * 1.8, 1))
-    now = dt.datetime.now(dt.timezone.utc)
-    fday = dt.datetime.strptime(a.forecast_date, "%Y-%m-%d").date() if a.forecast_date else (now.date() if now.hour >= 13 else None)
-    fc = fetch_forecast(fday) if fday else None
+    if pending and "tmin_c" in res["izg"]:                                             # the day is not over: expected range = forecast Tmax - observed Tmin
+        exp = (fc["izg_tmax_f"] - 32) / 1.8 - res["izg"]["tmin_c"]
+        if exp > dtr_c:
+            res["inputs"]["dtr_c"], res["inputs"]["dtr_source"] = round(exp, 2), "forecast"
     if fc:
         res["forecast"] = fc
     snd = fetch_sounding(day)

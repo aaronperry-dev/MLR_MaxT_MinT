@@ -1,18 +1,18 @@
 {
  "date": "2026-12-11",
  "partial_day": true,
- "generated_utc": "2026-12-11 16:58Z",
+ "generated_utc": "2026-12-11 17:10Z",
  "doy": 345,
  "izg": {
   "tmin_c": -5.56,
   "tmin_f": 22.0
  },
  "inputs": {
-  "dtr_c": 10.56,
-  "dtr_source": "iem_daily",
+  "dtr_c": 11.34,
+  "dtr_source": "forecast",
   "tmax": {
-   "wind_kt": 4.0,
-   "clear_frac": 1.0
+   "wind_kt": 4.5,
+   "clear_frac": 0.75
   },
   "tmin": {
    "wind_kt": 0.8,
@@ -20,7 +20,8 @@
   }
  },
  "tmax": {
-  "status": "insufficient_obs"
+  "status": "forecast",
+  "typical_error_f": 5.9
  },
  "tmin": {
   "status": "ok",
