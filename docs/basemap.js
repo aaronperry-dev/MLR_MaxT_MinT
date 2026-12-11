@@ -38,13 +38,14 @@
   };
 
   function geom(map, c, pad) {
-    const size = map.getSize(), px = Math.round(size.x * pad), py = Math.round(size.y * pad), dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const W = size.x + 2 * px, H = size.y + 2 * py, tl = map.containerPointToLayerPoint([-px, -py]);
-    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.width = W + 'px'; c.style.height = H + 'px';
+    const size = map.getSize(), px = Math.round(size.x * pad), py = Math.round(size.y * pad), dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const W = size.x + 2 * px, H = size.y + 2 * py, tl = map.containerPointToLayerPoint([-px, -py]), cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }          // only reallocate the bitmap when the size changes
+    c.style.width = W + 'px'; c.style.height = H + 'px';
     L.DomUtil.setPosition(c, tl);
     const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     const z = map.getZoom(), Sx = 256 * Math.pow(2, z), org = map.getPixelOrigin();
-    return { ctx: ctx, W: W, H: H, Sx: Sx, ox: org.x + tl.x, oy: org.y + tl.y, z: z };
+    return { ctx: ctx, W: W, H: H, Sx: Sx, ox: org.x + tl.x, oy: org.y + tl.y, z: z, dpr: dpr };
   }
   function trace(ctx, f, g) {
     const m = 40; if (f.u1 * g.Sx - g.ox < -m || f.u0 * g.Sx - g.ox > g.W + m || f.v1 * g.Sx - g.oy < -m || f.v0 * g.Sx - g.oy > g.H + m) return;
@@ -225,20 +226,146 @@
     });
   }
 
+
+  /* ---------- terrain contours (marching squares on the 10 m grid, in the browser) and peak names ---------- */
+  const FTM = 3.28084;
+  BM.terr = null; BM.peaks = [];
+  BM.setTerrain = function (P, meta) { BM.terr = { P: P, meta: meta }; processPeaks(); BM.redrawAll(); };
+  BM.loadPeaks = function (url) {
+    return fetch(url, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('peaks ' + r.status); return r.json(); }).then(function (d) {
+      BM.peaksRaw = (d.peaks || []).map(function (p) { return { name: p[0], lat: p[1], lon: p[2], ele: p[3] }; }); processPeaks(); BM.redrawAll();
+    }).catch(function () { });
+  };
+  function processPeaks() {                                 // elevation (ft) and local relief of each named peak, from the DEM
+    if (!BM.terr || !BM.peaksRaw) return;
+    const P = BM.terr.P, m = BM.terr.meta, S = m.bounds[0][0], W = m.bounds[0][1], N = m.bounds[1][0], Z = function (r, c) { return (r < 0 || c < 0 || r >= P.rows || c >= P.cols) ? NaN : P.z[r * P.cols + c] / P.zScale; };
+    BM.peaks = [];
+    BM.peaksRaw.forEach(function (p) {
+      const r0 = Math.floor((N - p.lat) / m.dlat), c0 = Math.floor((p.lon - W) / m.dlon); if (r0 < 0 || c0 < 0 || r0 >= P.rows || c0 >= P.cols) return;
+      let top = -1e9; for (let dr = -5; dr <= 5; dr++) for (let dc = -5; dc <= 5; dc++) { const v = Z(r0 + dr, c0 + dc); if (v > top) top = v; }
+      let lo = top; for (let dr = -240; dr <= 240; dr += 6) for (let dc = -240; dc <= 240; dc += 6) { if (dr * dr + dc * dc > 240 * 240) continue; const v = Z(r0 + dr, c0 + dc); if (v < lo) lo = v; }
+      const relief = top - lo, eleM = (p.ele != null && p.ele > 0) ? p.ele : top;
+      BM.peaks.push({ name: p.name, p: [(p.lon + 180) / 360, mercY(p.lat)], ft: Math.round(eleM * FTM), relief: relief, minZ: relief >= 250 ? 9 : relief >= 150 ? 11 : relief >= 80 ? 13 : 15 });
+    });
+    BM.peaks.sort(function (a, b) { return b.ft - a.ft; });
+  }
+
+  function contours(g, cl) {
+    const T = BM.terr; if (!T) return;
+    const P = T.P, m = T.meta, ctx = g.ctx, Sx = g.Sx, ox = g.ox, oy = g.oy, N = m.bounds[1][0], W = m.bounds[0][1];
+    const lonOf = function (x) { return (x + ox) / Sx * 360 - 180; }, latOf = function (y) { const v = (y + oy) / Sx; return Math.atan(Math.sinh(Math.PI * (1 - 2 * v))) * 180 / Math.PI; };
+    let c0 = Math.max(1, Math.floor((lonOf(0) - W) / m.dlon) - 2), c1 = Math.min(P.cols - 2, Math.ceil((lonOf(g.W) - W) / m.dlon) + 2);
+    let r0 = Math.max(1, Math.floor((N - latOf(0)) / m.dlat) - 2), r1 = Math.min(P.rows - 2, Math.ceil((N - latOf(g.H)) / m.dlat) + 2);
+    if (c1 <= c0 || r1 <= r0) return;
+    const pxCell = m.dlon / 360 * Sx; let s = Math.max(1, Math.round(4 / pxCell));
+    while (((c1 - c0) / s + 1) * ((r1 - r0) / s + 1) > 450000) s++;
+    const nc = Math.floor((c1 - c0) / s) + 1, nr = Math.floor((r1 - r0) / s) + 1, h = Math.max(1, Math.floor(s / 2)), zs = P.zScale, cols = P.cols, rows = P.rows;
+    const v = new Float32Array(nr * nc), xs = new Float64Array(nc), ys = new Float64Array(nr);
+    for (let j = 0; j < nc; j++) xs[j] = ((W + (c0 + j * s + 0.5) * m.dlon + 180) / 360) * Sx - ox;
+    for (let i = 0; i < nr; i++) ys[i] = mercY(N - (r0 + i * s + 0.5) * m.dlat) * Sx - oy;
+    for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) {                                        // 3x3 mean = low-pass before contouring
+      const rc = r0 + i * s, cc = c0 + j * s; let sum = 0;
+      for (let a = -1; a <= 1; a++) { const rr = Math.min(rows - 1, Math.max(0, rc + a * h)) * cols; for (let bq = -1; bq <= 1; bq++) sum += P.z[rr + Math.min(cols - 1, Math.max(0, cc + bq * h))]; }
+      v[i * nc + j] = sum / (9 * zs) + 1e-3;
+    }
+    const tm = BM.tc = { nodes: 0 }; let tt = performance.now(); const tlap = function (k) { const n = performance.now(); tm[k] = +(n - tt).toFixed(1); tt = n; }; tlap('grid'); tm.n = nr * nc;
+    const z = g.z, minorFt = z < 12 ? 0 : (z < 15 ? 40 : 20), majorFt = z < 15 ? 200 : 100, baseFt = minorFt || majorFt, iv = baseFt / FTM, ratio = Math.round(majorFt / baseFt);
+    let vmin = 1e9, vmax = -1e9; for (let q = 0; q < v.length; q++) { const x = v[q]; if (x < vmin) vmin = x; if (x > vmax) vmax = x; }
+    const kBase = Math.floor(vmin / iv) + 1, segs = new Array(Math.max(0, Math.floor(vmax / iv) - kBase + 1)), push = function (k, e1, e2) { let a = segs[k - kBase]; if (!a) segs[k - kBase] = a = []; a.push(e1, e2); };
+    for (let i = 0; i < nr - 1; i++) for (let j = 0; j < nc - 1; j++) {
+      const a = v[i * nc + j], b = v[i * nc + j + 1], c = v[(i + 1) * nc + j + 1], d = v[(i + 1) * nc + j];
+      const lo = Math.min(a, b, c, d), hi = Math.max(a, b, c, d), kLo = Math.floor(lo / iv) + 1, kHi = Math.floor(hi / iv); if (kHi < kLo) continue;
+      const T_ = (i * nc + j) * 2, R_ = (i * nc + j + 1) * 2 + 1, B_ = ((i + 1) * nc + j) * 2, L_ = (i * nc + j) * 2 + 1;
+      for (let k = kLo; k <= kHi; k++) {
+        const Lv = k * iv, cs = (a >= Lv ? 8 : 0) | (b >= Lv ? 4 : 0) | (c >= Lv ? 2 : 0) | (d >= Lv ? 1 : 0);
+        switch (cs) {
+          case 1: case 14: push(k, L_, B_); break; case 2: case 13: push(k, B_, R_); break; case 3: case 12: push(k, L_, R_); break;
+          case 4: case 11: push(k, T_, R_); break; case 6: case 9: push(k, T_, B_); break; case 7: case 8: push(k, T_, L_); break;
+          case 5: if ((a + b + c + d) / 4 >= Lv) { push(k, T_, L_); push(k, B_, R_); } else { push(k, T_, R_); push(k, L_, B_); } break;
+          case 10: if ((a + b + c + d) / 4 >= Lv) { push(k, T_, R_); push(k, L_, B_); } else { push(k, T_, L_); push(k, B_, R_); } break;
+        }
+      }
+    }
+    tlap('march');
+    const pt = function (e, Lv) {
+      const id = e >> 1, i = Math.floor(id / nc), j = id % nc;
+      if (e & 1) { const A = v[i * nc + j], B = v[(i + 1) * nc + j], t = (Lv - A) / (B - A); return [xs[j], ys[i] + t * (ys[i + 1] - ys[i])]; }
+      const A = v[i * nc + j], B = v[i * nc + j + 1], t = (Lv - A) / (B - A); return [xs[j] + t * (xs[j + 1] - xs[j]), ys[i]];
+    };
+    const minor = new Path2D(), major = new Path2D(), minorW = z >= 15 ? 0.7 : 0.6;
+    const A1 = new Int32Array(2 * nr * nc + 2).fill(-1), A2 = new Int32Array(2 * nr * nc + 2).fill(-1);
+    segs.forEach(function (arr, kk) {
+      if (!arr) return; const k = kk + kBase;
+      const Lv = k * iv, isMajor = (k % ratio) === 0, path = isMajor ? major : minor, n = arr.length / 2, used = new Uint8Array(n);
+      for (let q = 0; q < n; q++) for (let w = 0; w < 2; w++) { const e = arr[2 * q + w]; if (A1[e] < 0) A1[e] = q; else A2[e] = q; }
+      for (let q0 = 0; q0 < n; q0++) {
+        if (used[q0]) continue; used[q0] = 1;
+        const fwd = [arr[2 * q0], arr[2 * q0 + 1]];
+        for (let dir = 0; dir < 2; dir++) {
+          let cur = dir === 0 ? fwd[fwd.length - 1] : fwd[0];
+          for (;;) {
+            let q = A1[cur]; if (q < 0 || used[q]) q = A2[cur]; if (q < 0 || used[q]) break;
+            used[q] = 1; const nx = arr[2 * q] === cur ? arr[2 * q + 1] : arr[2 * q]; if (dir === 0) fwd.push(nx); else fwd.unshift(nx); cur = nx;
+          }
+        }
+        const np = fwd.length; if (np < 3) continue;
+        const px = new Float64Array(np), py = new Float64Array(np);
+        for (let q = 0; q < np; q++) {                                    // edge -> interpolated crossing point
+          const e = fwd[q], id = e >> 1, i0 = (id / nc) | 0, j0 = id - i0 * nc, A = v[i0 * nc + j0];
+          if (e & 1) { const t = (Lv - A) / (v[(i0 + 1) * nc + j0] - A); px[q] = xs[j0]; py[q] = ys[i0] + t * (ys[i0 + 1] - ys[i0]); }
+          else { const t = (Lv - A) / (v[i0 * nc + j0 + 1] - A); px[q] = xs[j0] + t * (xs[j0 + 1] - xs[j0]); py[q] = ys[i0]; }
+        }
+        path.moveTo(px[0], py[0]);
+        if (z >= 15) { for (let q = 1; q < np - 1; q++) path.quadraticCurveTo(px[q], py[q], (px[q] + px[q + 1]) / 2, (py[q] + py[q + 1]) / 2); path.lineTo(px[np - 1], py[np - 1]); }
+        else for (let q = 1; q < np; q++) path.lineTo(px[q], py[q]);
+        if (isMajor && z >= 13) {                                          // elevation labels on index contours, spaced along long lines
+          let len = 0; const cum = new Float64Array(np); for (let q = 1; q < np; q++) { len += Math.hypot(px[q] - px[q - 1], py[q] - py[q - 1]); cum[q] = len; }
+          if (len > 150) for (let d = 70 + (k * 97) % 160; d < len - 40; d += 480) {
+            let q = 1; while (q < np - 1 && cum[q] < d) q++; const t = (d - cum[q - 1]) / ((cum[q] - cum[q - 1]) || 1), x = px[q - 1] + (px[q] - px[q - 1]) * t, y = py[q - 1] + (py[q] - py[q - 1]) * t;
+            const qa = Math.max(0, q - 3), qb = Math.min(np - 1, q + 2); let ang = Math.atan2(py[qb] - py[qa], px[qb] - px[qa]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
+            cl.push({ x: x, y: y, ang: ang, text: Math.round(k * iv * FTM).toLocaleString('en-US') });
+          }
+        }
+      }
+      for (let q = 0; q < arr.length; q++) { A1[arr[q]] = -1; A2[arr[q]] = -1; }
+    });
+    tlap('chain');
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = minorW + 1.4; ctx.stroke(minor); ctx.lineWidth = 2.6; ctx.stroke(major);
+    ctx.strokeStyle = 'rgba(122,74,29,0.75)'; ctx.lineWidth = minorW; ctx.stroke(minor);
+    ctx.strokeStyle = 'rgba(105,58,18,0.95)'; ctx.lineWidth = 1.25; ctx.stroke(major);
+    tlap('stroke');
+  }
+  function contourLabels(g, boxes, cl) {
+    const ctx = g.ctx; ctx.font = '600 10px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    cl.forEach(function (c) {
+      if (c.x < 25 || c.y < 25 || c.x > g.W - 25 || c.y > g.H - 25) return;
+      const w = ctx.measureText(c.text).width + 4, r = [c.x - w / 2 - 2, c.y - 8, c.x + w / 2 + 2, c.y + 8]; if (!boxFree(boxes, r)) return;
+      ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.ang); ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.strokeText(c.text, 0, 0); ctx.fillStyle = '#5b3410'; ctx.fillText(c.text, 0, 0); ctx.restore();
+      boxes.push(r);
+    });
+  }
+  function drawPeaks(g, boxes) {
+    const ctx = g.ctx, z = g.z; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    BM.peaks.forEach(function (pk) {
+      if (z < pk.minZ) return;
+      const x = pk.p[0] * g.Sx - g.ox, y = pk.p[1] * g.Sx - g.oy; if (x < 12 || y < 12 || x > g.W - 12 || y > g.H - 12) return;
+      ctx.font = 'italic 700 11.5px ' + FONT; const w1 = ctx.measureText(pk.name).width, ele = pk.ft.toLocaleString('en-US') + ' ft', showEle = z >= 12;
+      ctx.font = '600 10px ' + FONT; const w2 = showEle ? ctx.measureText(ele).width : 0, w = Math.max(w1, w2), h = showEle ? 26 : 14, r = [x - 6, y - h / 2 - 3, x + 9 + w + 2, y + h / 2 + 3];
+      if (!boxFree(boxes, r)) return;
+      ctx.beginPath(); ctx.moveTo(x, y - 5.5); ctx.lineTo(x + 5, y + 3.5); ctx.lineTo(x - 5, y + 3.5); ctx.closePath(); ctx.fillStyle = '#4a2a0c'; ctx.fill(); ctx.lineWidth = 1.4; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.font = 'italic 700 11.5px ' + FONT; ctx.lineWidth = 3.4; ctx.strokeStyle = 'rgba(255,255,255,0.93)'; ctx.fillStyle = '#3a2108';
+      const ty = showEle ? y - 6 : y; ctx.strokeText(pk.name, x + 9, ty); ctx.fillText(pk.name, x + 9, ty);
+      if (showEle) { ctx.font = '600 10px ' + FONT; ctx.strokeText(ele, x + 9, y + 7); ctx.fillText(ele, x + 9, y + 7); }
+      boxes.push(r);
+    });
+  }
+
   let queued = false;
   /* one instance per map: its own canvas and its own layer switches */
   BM.attach = function (map) {
-    const inst = { map: map, cv: null, opt: { lines: true, labels: true, roads: true }, queued: false };
-    inst.redraw = function () {
-      if (!inst.cv || inst.queued) return; inst.queued = true;
-      requestAnimationFrame(function () {
-        inst.queued = false; const g = geom(map, inst.cv, 0.25), boxes = [];
-        if (inst.opt.roads && BM.roads.length) drawRoads(g);
-        if (BM.data && inst.opt.lines) lines(g);
-        if (BM.data && inst.opt.labels) labels(g, boxes);
-        if (inst.opt.roads && BM.roads.length) annotateRoads(g, boxes);
-      });
-    };
+    const inst = { map: map, cv: null, opt: { lines: true, labels: true, roads: true, contours: true, peaks: true }, dirty: false };
+    inst.redraw = function () { if (!inst.cv || BM.hold) return; inst.dirty = true; BM.schedule(); };          // BM.hold: the twin map is being nudged by the pan/zoom link, repaint once at the end
     inst.layer = function (key) {
       return L.Layer.extend({
         onAdd: function () {
@@ -254,5 +381,36 @@
     };
     BM.instances.push(inst);
     return inst;
+  };
+  /* all dirty maps repaint in ONE animation frame; maps showing the same view (the Tmax / Tmin twins) are painted once and copied */
+  function paint(inst) {
+    const g = geom(inst.map, inst.cv, 0.15), boxes = [], cl = [], o = inst.opt, T = BM.t = {}; let t = performance.now();
+    const lap = function (k) { const n = performance.now(); T[k] = +(n - t).toFixed(1); t = n; };
+    if (o.contours && BM.terr) contours(g, cl); lap('contours');
+    if (o.roads && BM.roads.length) drawRoads(g); lap('roads');
+    if (BM.data && o.lines) lines(g); lap('lines');
+    if (BM.data && o.labels) labels(g, boxes); lap('labels');
+    if (o.peaks && BM.peaks.length) drawPeaks(g, boxes); lap('peaks');
+    if (o.roads && BM.roads.length) annotateRoads(g, boxes); lap('annotate');
+    if (cl.length) contourLabels(g, boxes, cl); lap('clabels');
+    BM.lastMs = Object.keys(T).reduce(function (s, k) { return s + T[k]; }, 0);
+  }
+  BM.schedule = function () {
+    if (queued) return; queued = true;
+    requestAnimationFrame(function () {
+      queued = false; const groups = {};
+      BM.instances.forEach(function (inst) {
+        if (!inst.cv || !inst.dirty) return; inst.dirty = false;
+        const s = inst.map.getSize(), c = inst.map.getCenter(), key = [s.x, s.y, inst.map.getZoom(), c.lat.toFixed(7), c.lng.toFixed(7), JSON.stringify(inst.opt)].join('|');
+        (groups[key] = groups[key] || []).push(inst);
+      });
+      Object.keys(groups).forEach(function (k) {
+        const list = groups[k], lead = list[0]; paint(lead);
+        for (let q = 1; q < list.length; q++) {
+          const f = list[q], g = geom(f.map, f.cv, 0.15), ctx = g.ctx; ctx.setTransform(1, 0, 0, 1, 0, 0);
+          if (f.cv.width === lead.cv.width && f.cv.height === lead.cv.height) ctx.drawImage(lead.cv, 0, 0); else { f.dirty = true; paint(f); }
+        }
+      });
+    });
   };
 })();

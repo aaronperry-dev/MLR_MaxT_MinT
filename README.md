@@ -69,3 +69,11 @@ Test scripts: `tools/raob_test.py`, `tools/blend_test.py`.
 Maine state routes are drawn as the plain black-on-white marker used in Maine (the Commons "Maine x.svg" style, which the Wikipedia highway-system article describes as black-on-white, nearly identical to Massachusetts):
 a rounded square for 1–2 digit routes and a wider rectangle for 3 digits (MaineDOT sizes 24×24 in and 30×24 in). New Hampshire routes use a rounded plate, US routes a white shield, Interstates the blue/red shield.
 The legend shows the whole WPC color ramp (−45 to 105 on the color scale), not just the predicted range; the boxed section marks the range actually present on the maps. With "Color contrast" above ×1 the tick labels are the real °F that each color stands for.
+
+## Contours, peaks and speed
+* **Terrain contours** (layer toggle, on by default) are generated in the browser from the 10 m DEM by marching squares on a lightly smoothed grid, so they are sharp at every zoom. Standard USGS-style hierarchy:
+  zoom < 12: 200 ft lines only; zoom 12-14: 40 ft minor + 200 ft index lines; zoom 15+: 20 ft minor + 100 ft index lines. Index lines are labelled with their elevation in feet.
+* **Peaks and mountain names** (layer toggle): `tools/build_peaks.py` reads every named OpenStreetMap `natural=peak` in the domain (the workflow runs it once, like the road build; tick "rebuild_roads" to refresh).
+  The browser then takes each peak's elevation (the OSM `ele` tag if present, otherwise the DEM) and its local relief from the DEM, and shows it by zoom: >= 820 ft of relief from zoom 9, >= 490 ft from 11, >= 260 ft from 13, everything else from 15.
+  Labels never overlap place names, shields or each other.
+* **Speed:** the Tmax and Tmin maps share one overlay drawing (painted once and copied), the vector overlays repaint only when a pan or zoom ends, the twin map no longer repaints while it follows, hover updates are limited to one per frame and suspended while dragging, and the overlay bitmaps are smaller and reused.
