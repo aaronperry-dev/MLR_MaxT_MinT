@@ -1,9 +1,9 @@
-/* East Fryeburg terrain-adjusted temperature map (Leaflet). The model runs in the browser, per map tile, straight from
-   the compact 10 m terrain arrays; nothing is pre-rendered. All units shown to the user are imperial. */
+/* East Fryeburg terrain-adjusted temperature maps (Leaflet): Tmax and Tmin side by side, panned and zoomed together, one shared colour scale.
+   The model runs in the browser, per map tile, straight from the compact 10 m terrain arrays; nothing is pre-rendered. Imperial units throughout. */
 (function () {
   const E = window.Engine;
   const $ = function (s, el) { return (el || document).querySelector(s); };
-  const NAME = { tmax: 'Tmax', tmin: 'Tmin' };
+  const NAME = { tmax: 'Tmax', tmin: 'Tmin' }, WIN = { tmax: 'about 11 am–6 pm', tmin: 'about 3–7 am' };
   const FT = 3.28084, MPH_PER_KT = 1.15078;                 // m -> ft;  kt -> mph
   const fmtFt = function (m) { return Math.round(m * FT).toLocaleString('en-US') + ' ft'; };
 
@@ -27,14 +27,15 @@
       handStep: meta.hand_step, refZ: meta.ref_z, refHand: meta.ref_hand, trainZ0: meta.train.z[0], trainZ1: meta.train.z[1], trainH: meta.train.hand_max };
     const S = meta.bounds[0][0], W = meta.bounds[0][1], N = meta.bounds[1][0];
     const sinD = Math.sin(2 * Math.PI * latest.doy / 365.25), cosD = Math.cos(2 * Math.PI * latest.doy / 365.25), TR = latest.training_range || {};
+    const bounds = L.latLngBounds(meta.bounds);
 
     function inp(t) {
       const ok = latest[t] && latest[t].status === 'ok', i = (latest.inputs && latest.inputs[t]) || {};
-      return { izgF: ok ? latest.izg[t + '_f'] : 32, wind: i.wind_kt != null ? i.wind_kt : 3, clr: i.clear_frac != null ? i.clear_frac : 0.5 };      // wind kept in knots internally (that is what the model was fitted in)
+      return { izgF: ok ? latest.izg[t + '_f'] : 32, wind: i.wind_kt != null ? i.wind_kt : 3, clr: i.clear_frac != null ? i.clear_frac : 0.5 };      // wind kept in knots internally (what the model was fitted in)
     }
     const defaults = { dtrF: latest.inputs.dtr_c * 1.8, tmax: inp('tmax'), tmin: inp('tmin') };
-    const state = { target: 'tmax', stretch: false, opacity: 0.85, dim: false, dtrF: defaults.dtrF, tmax: Object.assign({}, defaults.tmax), tmin: Object.assign({}, defaults.tmin) };
-    const cur = { C: null, refC: 0, mean: 32, k: 1, lut: null, stats: null };
+    const state = { opacity: 0.85, dim: false, contrast: 1, dtrF: defaults.dtrF, tmax: Object.assign({}, defaults.tmax), tmin: Object.assign({}, defaults.tmin) };
+    const shared = { lo: 32, hi: 45, mean: 38, k: 1, lut: null };      // ONE colour scale for both maps
 
     /* ---- header ---- */
     const err = function (t) { return (latest[t] && latest[t].typical_error_f != null) ? '±' + latest[t].typical_error_f : '?'; };
@@ -44,102 +45,135 @@
     if (ageH > 48) sub += ' · ⚠ data is ' + Math.round(ageH / 24) + ' days old';
     $('#sub').textContent = sub;
 
-    /* ---- map + basemaps ---- */
-    const bounds = L.latLngBounds(meta.bounds);
-    const map = L.map('map', { zoomSnap: 0.25, minZoom: 6, maxZoom: 19 });
-    const base = {
-      'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }),
-      'USGS Topo': L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 19, attribution: 'Tiles courtesy of the <a href="https://usgs.gov/">U.S. Geological Survey</a>' }),
-      'Satellite (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 19, attribution: 'Tiles © Esri — Esri, Maxar, Earthstar Geographics, and the GIS User Community' }),
-      'OpenTopoMap': L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', { maxNativeZoom: 17, maxZoom: 19, attribution: '© OpenStreetMap contributors, SRTM | Style © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' })
-    };
-    base['OpenStreetMap'].addTo(map);
-    map.fitBounds(bounds, { padding: [6, 6] });
-    L.control.scale({ metric: false, imperial: true, position: 'bottomleft' }).addTo(map);
-    map.attributionControl.addAttribution('Data compiled and map created by Aaron Perry (<a href="https://aaronperry-dev.github.io">aaronperry-dev.github.io</a>)');
-
-    /* ---- temperature layer: one 256 px tile at a time, each pixel sampled from the 10 m cell beneath it (no smoothing) ---- */
+    /* ---- one map per product ---- */
     const Grid = L.GridLayer.extend({
+      initialize: function (prod, opts) { this._prod = prod; L.GridLayer.prototype.initialize.call(this, opts); },
       createTile: function (coords) {
-        const tile = document.createElement('canvas'); tile.width = tile.height = 256;
-        if (!cur.C) return tile;
+        const tile = document.createElement('canvas'); tile.width = tile.height = 256; const cur = this._prod.cur;
+        if (!cur.C || !shared.lut) return tile;
         const ctx = tile.getContext('2d'), img = ctx.createImageData(256, 256), buf = new Uint32Array(img.data.buffer);
-        E.renderTile(buf, E.tileIndices(coords.z, coords.x, coords.y, 256, meta), P, cur.C, cur.refC, cur.mean, cur.k, cur.lut, state.dim);
+        E.renderTile(buf, E.tileIndices(coords.z, coords.x, coords.y, 256, meta), P, cur.C, cur.refC, shared.mean, shared.k, shared.lut, state.dim);
         ctx.putImageData(img, 0, 0);
         return tile;
       }
     });
-    const grid = new Grid({ tileSize: 256, bounds: bounds, opacity: state.opacity, className: 'pix', minZoom: 6, maxZoom: 19 }).addTo(map);
+    const TIGER = 'https://tigerweb.geo.census.gov/arcgis/services/TIGERweb/tigerWMS_Current/MapServer/WMSServer';
 
-    /* ---- boundaries, roads and place names (basemap.js), above the temperatures ---- */
-    map.createPane('refs'); map.getPane('refs').style.zIndex = 440; map.getPane('refs').style.pointerEvents = 'none';
-    const townLines = L.tileLayer.wms('https://tigerweb.geo.census.gov/arcgis/services/TIGERweb/tigerWMS_Current/MapServer/WMSServer',
-      { layers: '55', format: 'image/png32', transparent: true, version: '1.3.0', pane: 'refs', opacity: 0.55, maxZoom: 19,
-        attribution: 'Town lines: <a href="https://tigerweb.geo.census.gov/">U.S. Census Bureau TIGERweb</a>' }).addTo(map);
-    const bmLines = new (BM.layer('lines'))().addTo(map), bmRoads = new (BM.layer('roads'))().addTo(map), bmLabels = new (BM.layer('labels'))().addTo(map);
+    function makeMap(elId, target) {
+      const prod = { target: target, cur: { C: null, refC: 0, stats: null }, bases: {}, over: {} };
+      const map = prod.map = L.map(elId, { zoomSnap: 0.25, minZoom: 6, maxZoom: 19 });
+      prod.bases = {
+        'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }),
+        'USGS Topo': L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 19, attribution: 'Tiles courtesy of the <a href="https://usgs.gov/">U.S. Geological Survey</a>' }),
+        'Satellite (Esri)': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 19, attribution: 'Tiles © Esri — Esri, Maxar, Earthstar Geographics, and the GIS User Community' }),
+        'OpenTopoMap': L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', { maxNativeZoom: 17, maxZoom: 19, attribution: '© OpenStreetMap contributors, SRTM | Style © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' })
+      };
+      prod.bases['OpenStreetMap'].addTo(map);
+      map.createPane('refs'); map.getPane('refs').style.zIndex = 440; map.getPane('refs').style.pointerEvents = 'none';
+      const bm = BM.attach(map);
+      prod.grid = new Grid(prod, { tileSize: 256, bounds: bounds, opacity: state.opacity, className: 'pix', minZoom: 6, maxZoom: 19, zIndex: 5 }).addTo(map);
+      prod.over = {
+        'Temperature (10 m cells)': prod.grid,
+        'State and county lines': new (bm.layer('lines'))(),
+        'Roads, route shields and names': new (bm.layer('roads'))(),
+        'Place names': new (bm.layer('labels'))(),
+        'Town lines (Census)': L.tileLayer.wms(TIGER, { layers: '55', format: 'image/png32', transparent: true, version: '1.3.0', pane: 'refs', opacity: 0.55, maxZoom: 19, attribution: 'Town lines: <a href="https://tigerweb.geo.census.gov/">U.S. Census Bureau TIGERweb</a>' }),
+        'Model domain outline': L.rectangle(bounds, { color: '#222', weight: 1.5, fill: false, dashArray: '6 4', interactive: false }),
+        'IZG station': L.circleMarker(meta.izg, { radius: 6, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1 }).bindTooltip('IZG — Fryeburg airport (reference station)')
+      };
+      Object.keys(prod.over).forEach(function (k) { if (k !== 'Temperature (10 m cells)') prod.over[k].addTo(map); });
+      map.fitBounds(bounds, { padding: [6, 6] });
+      L.control.scale({ metric: false, imperial: true, position: 'bottomleft' }).addTo(map);
+      map.attributionControl.addAttribution('Data compiled and map created by Aaron Perry (<a href="https://aaronperry-dev.github.io">aaronperry-dev.github.io</a>) · Boundaries & names: Natural Earth, GeoNames, U.S. Census Bureau · Roads: © OpenStreetMap contributors');
+      // map title, tooltip and the twin cursor
+      const el = map.getContainer();
+      prod.title = document.createElement('div'); prod.title.className = 'mtitle'; prod.title.innerHTML = '<b>' + (target === 'tmax' ? 'Maximum' : 'Minimum') + ' temperature</b> · ' + NAME[target] + ' (' + WIN[target] + ')'; el.appendChild(prod.title);
+      prod.tip = document.createElement('div'); prod.tip.className = 'tip'; el.appendChild(prod.tip);
+      prod.cursor = L.circleMarker([0, 0], { radius: 7, color: '#000', weight: 2, fill: false, interactive: false, opacity: 0 }).addTo(map);
+      return prod;
+    }
+    const A = makeMap('mapA', 'tmax'), B = makeMap('mapB', 'tmin'), prods = [A, B];
     BM.load('data/basemap.json').catch(function (e) { console.warn(e); });
     BM.loadRoads('data/roads_major.json', 'data/roads_minor.json');
-    map.attributionControl.addAttribution('Boundaries & names: Natural Earth, GeoNames, U.S. Census Bureau · Roads: © OpenStreetMap contributors');
 
-    const outline = L.rectangle(bounds, { color: '#222', weight: 1.5, fill: false, dashArray: '6 4', interactive: false }).addTo(map);
-    const izg = L.circleMarker(meta.izg, { radius: 6, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1 }).bindTooltip('IZG — Fryeburg airport (reference station)').addTo(map);
-    L.control.layers(base, { 'Temperature (10 m cells)': grid, 'State and county lines': bmLines, 'Roads, route shields and names': bmRoads, 'Place names': bmLabels, 'Town lines (Census)': townLines, 'Model domain outline': outline, 'IZG station': izg }, { position: 'topright' }).addTo(map);
+    /* ---- the two maps move as one ---- */
+    let lock = false;
+    function same(a, b) { return a.getZoom() === b.getZoom() && a.getCenter().distanceTo(b.getCenter()) < 0.5; }
+    function link(a, b) {
+      a.on('move zoom', function () { if (lock || same(a, b)) return; lock = true; b.setView(a.getCenter(), a.getZoom(), { animate: false }); lock = false; });
+      a.on('zoomanim', function (e) { if (lock) return; lock = true; b.setView(e.center, e.zoom, { animate: true }); lock = false; });
+    }
+    link(A.map, B.map); link(B.map, A.map);
+    B.map.setView(A.map.getCenter(), A.map.getZoom(), { animate: false });
 
-    /* ---- recompute colour scale + redraw ---- */
+    /* ---- one layers control (on the right map) drives both maps ---- */
+    L.control.layers(B.bases, B.over, { position: 'topright' }).addTo(B.map);
+    B.map.on('baselayerchange', function (e) {
+      Object.keys(A.bases).forEach(function (k) { const l = A.bases[k]; if (k === e.name) { if (!A.map.hasLayer(l)) A.map.addLayer(l); l.bringToBack(); } else if (A.map.hasLayer(l)) A.map.removeLayer(l); });
+    });
+    B.map.on('overlayadd', function (e) { const l = A.over[e.name]; if (l && !A.map.hasLayer(l)) A.map.addLayer(l); });
+    B.map.on('overlayremove', function (e) { const l = A.over[e.name]; if (l && A.map.hasLayer(l)) A.map.removeLayer(l); });
+
+    /* ---- recompute: both models, ONE colour scale ---- */
     let pending = false;
     function recompute() {
-      const i = state[state.target];
-      const sc = { dtr: (state.dtrF / 1.8 - 10) / 10, wnd: i.wind / 5, clr: i.clr, s1: sinD, c1: cosD };
-      try { cur.C = E.compileModel(latest.model[state.target].coef, sc); } catch (e) { $('#sub').textContent = e.message; return; }
-      cur.refC = (i.izgF - 32) / 1.8;
-      cur.stats = E.areaStats(P, cur.C, cur.refC, 4);
-      cur.mean = cur.stats.mean;
-      cur.k = state.stretch ? Math.min(40, Math.max(1, 10 / Math.max(0.01, cur.stats.hi - cur.stats.lo))) : 1;
-      cur.lut = E.makeLUT(90);
-      grid.redraw();
-      $('#areaRange').textContent = NAME[state.target] + ' across the area (1st–99th percentile): ' + cur.stats.lo.toFixed(1) + '–' + cur.stats.hi.toFixed(1) + ' °F';
+      prods.forEach(function (p) {
+        const i = state[p.target], sc = { dtr: (state.dtrF / 1.8 - 10) / 10, wnd: i.wind / 5, clr: i.clr, s1: sinD, c1: cosD };
+        try { p.cur.C = E.compileModel(latest.model[p.target].coef, sc); } catch (e) { $('#sub').textContent = e.message; return; }
+        p.cur.refC = (i.izgF - 32) / 1.8;
+        p.cur.stats = E.areaStats(P, p.cur.C, p.cur.refC, 4);
+      });
+      const a = A.cur.stats, b = B.cur.stats;
+      shared.lo = Math.min(a.lo, b.lo); shared.hi = Math.max(a.hi, b.hi, shared.lo + 0.5); shared.mean = (shared.lo + shared.hi) / 2;
+      shared.k = state.contrast; shared.lut = E.makeLUT(90);
+      prods.forEach(function (p) { p.grid.redraw(); });
+      $('#areaRange').innerHTML = 'Range across the area (1st–99th pct): Tmax ' + a.lo.toFixed(1) + '–' + a.hi.toFixed(1) + ', Tmin ' + b.lo.toFixed(1) + '–' + b.hi.toFixed(1) + ' °F';
       drawLegend(); drawWarn(); drawFit();
     }
     function schedule() { if (pending) return; pending = true; setTimeout(function () { pending = false; recompute(); }, 90); }
 
-    /* ---- cell value in a tooltip next to the cursor (hover on desktop, tap on touch) ---- */
-    const tip = document.createElement('div'); tip.id = 'tip'; $('#map').appendChild(tip);
+    /* ---- cell value: tooltip next to the cursor; the other map shows the same spot with its own value ---- */
     function cellAt(ll) {
       const r = Math.floor((N - ll.lat) / meta.dlat), c = Math.floor((ll.lng - W) / meta.dlon);
       return (r < 0 || r >= meta.rows || c < 0 || c >= meta.cols) ? -1 : r * meta.cols + c;
     }
-    function showTip(e) {
-      const idx = cellAt(e.latlng);
-      if (!cur.C || idx < 0) { tip.style.display = 'none'; return; }
-      const o = E.cellValue(P, cur.C, cur.refC, idx), d = o.offC * 1.8;
-      tip.innerHTML = '<b>' + NAME[state.target] + ' ' + o.vF.toFixed(1) + ' \u00b0F</b> (' + (d >= 0 ? '+' : '') + d.toFixed(1) + ' \u00b0F vs IZG)<br>elevation ' + fmtFt(o.zm) +
-        (o.inTrain ? '' : '<br><span class="warn">above the training stations \u2014 extrapolated</span>');
+    function showTip(p, ll) {
+      const idx = cellAt(ll), tip = p.tip;
+      if (!p.cur.C || idx < 0) { tip.style.display = 'none'; p.cursor.setStyle({ opacity: 0 }); return; }
+      const o = E.cellValue(P, p.cur.C, p.cur.refC, idx), d = o.offC * 1.8;
+      tip.innerHTML = '<b>' + NAME[p.target] + ' ' + o.vF.toFixed(1) + ' °F</b> (' + (d >= 0 ? '+' : '') + d.toFixed(1) + ' °F vs IZG)<br>elevation ' + fmtFt(o.zm) +
+        (o.inTrain ? '' : '<br><span class="warn">above the training stations — extrapolated</span>');
       tip.style.display = 'block';
-      const w = tip.offsetWidth, h = tip.offsetHeight, size = map.getSize(), p = e.containerPoint;
-      tip.style.left = Math.max(4, Math.min(size.x - w - 4, p.x + 16 + w > size.x ? p.x - w - 12 : p.x + 16)) + 'px';
-      tip.style.top = Math.max(4, Math.min(size.y - h - 4, p.y + 18 + h > size.y ? p.y - h - 12 : p.y + 18)) + 'px';
+      const pt = p.map.latLngToContainerPoint(ll), size = p.map.getSize(), w = tip.offsetWidth, h = tip.offsetHeight;
+      tip.style.left = Math.max(4, Math.min(size.x - w - 4, pt.x + 16 + w > size.x ? pt.x - w - 12 : pt.x + 16)) + 'px';
+      tip.style.top = Math.max(4, Math.min(size.y - h - 4, pt.y + 18 + h > size.y ? pt.y - h - 12 : pt.y + 18)) + 'px';
     }
-    map.on('mousemove', showTip); map.on('click', showTip);
-    let touched = false; map.getContainer().addEventListener('touchstart', function () { touched = true; }, { passive: true });
-    map.on('mouseout', function () { if (!touched) tip.style.display = 'none'; });
-    map.on('movestart zoomstart', function () { tip.style.display = 'none'; });
+    let touched = false;
+    prods.forEach(function (p, k) {
+      const q = prods[1 - k];
+      p.map.getContainer().addEventListener('touchstart', function () { touched = true; }, { passive: true });
+      const go = function (e) { showTip(p, e.latlng); q.cursor.setLatLng(e.latlng).setStyle({ opacity: 1 }); showTip(q, e.latlng); p.cursor.setStyle({ opacity: 0 }); };
+      p.map.on('mousemove', go); p.map.on('click', go);
+      p.map.on('mouseout', function () { if (touched) return; prods.forEach(function (x) { x.tip.style.display = 'none'; x.cursor.setStyle({ opacity: 0 }); }); });
+      p.map.on('movestart zoomstart', function () { prods.forEach(function (x) { x.tip.style.display = 'none'; x.cursor.setStyle({ opacity: 0 }); }); });
+    });
 
-    /* ---- legend: continuous WPC ramp over the range of the area (colours are not banded) ---- */
+    /* ---- legend (shared): continuous WPC ramp over the combined range, identical for both maps ---- */
     const legend = L.control({ position: 'bottomright' });
     legend.onAdd = function () { const d = L.DomUtil.create('div', 'box legend'); d.id = 'legend'; L.DomEvent.disableClickPropagation(d); return d; };
-    legend.addTo(map);
+    legend.addTo(B.map);
     function niceStep(range) { const want = range / 5, c = [0.5, 1, 2, 5, 10]; for (const s of c) if (s >= want) return s; return 20; }
     function drawLegend() {
-      const st = cur.stats, lo = st.lo, hi = Math.max(st.hi, lo + 0.5), stops = [];
-      for (let i = 0; i <= 24; i++) { const v = lo + (hi - lo) * i / 24, rgb = E.smoothRGB(cur.mean + (v - cur.mean) * cur.k); stops.push('rgb(' + Math.round(rgb[0]) + ',' + Math.round(rgb[1]) + ',' + Math.round(rgb[2]) + ')'); }
+      const lo = shared.lo, hi = shared.hi, stops = [];
+      for (let i = 0; i <= 24; i++) { const v = lo + (hi - lo) * i / 24, rgb = E.smoothRGB(shared.mean + (v - shared.mean) * shared.k); stops.push('rgb(' + Math.round(rgb[0]) + ',' + Math.round(rgb[1]) + ',' + Math.round(rgb[2]) + ')'); }
       const step = niceStep(hi - lo); let ticks = '';
       for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks += '<span style="bottom:' + ((v - lo) / (hi - lo) * 100).toFixed(1) + '%">' + (Math.round(v * 10) / 10) + '</span>';
-      $('#legend').innerHTML = '<div class="lt">' + NAME[state.target] + ' (°F)</div><div class="lg"><div class="bar" style="background:linear-gradient(to top,' + stops.join(',') + ')"></div><div class="tk">' + ticks + '</div></div>' +
-        (state.stretch ? '<div class="lf">colours exaggerated ×' + cur.k.toFixed(1) + ' about ' + cur.mean.toFixed(1) + ' °F</div>' : '');
+      $('#legend').innerHTML = '<div class="lt">Temperature (°F)<br><small>same scale on both maps</small></div><div class="lg"><div class="bar" style="background:linear-gradient(to top,' + stops.join(',') + ')"></div><div class="tk">' + ticks + '</div></div>' +
+        (state.contrast > 1 ? '<div class="lf">contrast ×' + state.contrast.toFixed(1) + ' about ' + shared.mean.toFixed(1) + ' °F</div>' : '');
     }
 
-    /* ---- model fit (R2) and equation, in imperial units ---- */
-    function fmtC(x) { return (x >= 0 ? '+ ' : '− ') + Math.abs(x).toFixed(3); }
+    /* ---- model fit (R2) and equations, imperial ---- */
+    const fmtC = function (x) { return (x >= 0 ? '+ ' : '− ') + Math.abs(x).toFixed(3); };
     function equation(t) {
       const co = latest.model[t].coef, keys = Object.keys(co).filter(function (k) { return k !== 'intercept'; });
       const lines = [NAME[t] + '(site) = ' + NAME[t] + '(IZG) + offset', 'offset (°F) = ' + (co.intercept * 1.8).toFixed(3)];
@@ -148,75 +182,78 @@
     }
     const DEFS = 'dz   = (elevation − 439 ft) / 328 ft\ndhand = (height above the lowest ground within 0.6 mi − 76 ft) / 164 ft\nwnd  = IZG mean wind (mph) / 5.75\nclr  = fraction of IZG sky reports clear/few (0–1)\ndtr  = (IZG day range °F − 18) / 18\ns1, c1 = sin, cos of 2π · day of year / 365.25';
     function drawFit() {
-      const m = latest.model[state.target]; if (!m || m.r2_abs_cv == null) { $('#fit').textContent = ''; return; }
-      $('#fit').innerHTML = '<b>R² = ' + m.r2_abs_cv.toFixed(3) + '</b> (' + NAME[state.target] + ', cross-validated)<br>R² of the terrain adjustment alone = <b>' + m.r2_off_cv.toFixed(2) + '</b>';
-      $('#fitbox').innerHTML =
-        '<table><tr><th></th><th>' + NAME[state.target] + '</th></tr>' +
-        '<tr><td>R², absolute temperature (cross-validated)</td><td>' + m.r2_abs_cv.toFixed(3) + '</td></tr>' +
-        '<tr><td>R², absolute (in-sample)</td><td>' + m.r2_abs_in.toFixed(3) + '</td></tr>' +
-        '<tr><td>R² using the airport alone</td><td>' + m.r2_abs_iz.toFixed(3) + '</td></tr>' +
-        '<tr><td>R² of the terrain adjustment (cross-validated)</td><td>' + m.r2_off_cv.toFixed(2) + '</td></tr>' +
-        '<tr><td>R² of the terrain adjustment (in-sample)</td><td>' + m.r2_off_in.toFixed(2) + '</td></tr>' +
-        '<tr><td>Typical error (RMSE), model / airport alone</td><td>' + (m.rmse_c * 1.8).toFixed(1) + ' / ' + (m.rmse_iz_c * 1.8).toFixed(1) + ' °F</td></tr>' +
-        '<tr><td>Station-days / stations</td><td>' + m.n + ' / ' + m.stations + '</td></tr></table>' +
+      const m1 = latest.model.tmax, m2 = latest.model.tmin; if (!m1 || m1.r2_abs_cv == null) return;
+      $('#fit').innerHTML = '<b>R²</b> (cross-validated): Tmax <b>' + m1.r2_abs_cv.toFixed(3) + '</b>, Tmin <b>' + m2.r2_abs_cv.toFixed(3) + '</b><br>R² of the terrain adjustment alone: Tmax <b>' + m1.r2_off_cv.toFixed(2) + '</b>, Tmin <b>' + m2.r2_off_cv.toFixed(2) + '</b>';
+      const row = function (lab, f) { return '<tr><td>' + lab + '</td><td>' + f(m1) + '</td><td>' + f(m2) + '</td></tr>'; };
+      $('#fitbox').innerHTML = '<table><tr><th></th><th>Tmax</th><th>Tmin</th></tr>' +
+        row('R², absolute temperature (cross-validated)', function (m) { return m.r2_abs_cv.toFixed(3); }) + row('R², absolute (in-sample)', function (m) { return m.r2_abs_in.toFixed(3); }) +
+        row('R² using the airport alone', function (m) { return m.r2_abs_iz.toFixed(3); }) + row('R² of the terrain adjustment (cross-validated)', function (m) { return m.r2_off_cv.toFixed(2); }) +
+        row('R² of the terrain adjustment (in-sample)', function (m) { return m.r2_off_in.toFixed(2); }) +
+        row('Typical error (RMSE), model', function (m) { return (m.rmse_c * 1.8).toFixed(1) + ' °F'; }) + row('Typical error, airport alone', function (m) { return (m.rmse_iz_c * 1.8).toFixed(1) + ' °F'; }) +
+        row('Station-days / stations', function (m) { return m.n + ' / ' + m.stations; }) + '</table>' +
         '<p>Cross-validated = every station held out in turn, so it is predicted without having been used. The absolute R² is high mainly because the airport already tracks the weather; the adjustment R² is the share of the airport-to-site difference that terrain and weather type explain.</p>' +
-        '<pre>' + equation(state.target) + '\n\n' + DEFS + '</pre>';
+        '<pre>' + equation('tmax') + '\n\n' + equation('tmin') + '\n\n' + DEFS + '</pre>';
     }
 
-    /* ---- control panel ---- */
+    /* ---- control panel (left map) ---- */
+    const wi = function (t) {
+      return '<div class="wh">' + NAME[t] + ' inputs</div>' +
+        '<label>IZG temp <b id="v_izg_' + t + '"></b><input id="s_izg_' + t + '" type="range" min="-40" max="100" step="0.5"></label>' +
+        '<label>IZG wind <b id="v_wind_' + t + '"></b><input id="s_wind_' + t + '" type="range" min="0" max="30" step="0.5"></label>' +
+        '<label>Clear sky <b id="v_clr_' + t + '"></b><input id="s_clr_' + t + '" type="range" min="0" max="100" step="5"></label><div class="warn" id="warn_' + t + '"></div>';
+    };
     const panel = L.control({ position: 'bottomleft' });
     panel.onAdd = function () {
       const d = L.DomUtil.create('div', 'box panel');
-      d.innerHTML =
-        '<div class="row seg"><label><input type="radio" name="tgt" value="tmax" checked> Tmax <small>(11 am–6 pm)</small></label><label><input type="radio" name="tgt" value="tmin"> Tmin <small>(3–7 am)</small></label></div>' +
+      d.innerHTML = '<details id="ctl"' + (window.innerWidth >= 800 ? ' open' : '') + '><summary><b>Controls &amp; model fit</b></summary>' +
         '<div class="row">Opacity <input id="op" type="range" min="10" max="100" value="85"></div>' +
-        '<div class="row"><label><input type="checkbox" id="stretch"> Exaggerate small differences</label></div>' +
+        '<div class="row">Color contrast <b id="v_ct">×1.0</b><input id="ct" type="range" min="1" max="8" step="0.5" value="1"></div>' +
         '<div class="row"><label><input type="checkbox" id="dim"> Fade terrain above 1,919 ft (beyond the training stations)</label></div>' +
-        '<div id="areaRange" class="row"></div><div id="fit" class="row"></div>' +
-        '<details><summary>Model fit &amp; equation</summary><div id="fitbox"></div></details>' +
-        '<details><summary>What-if inputs</summary>' +
-        '<label>IZG temp <b id="v_izg"></b><input id="s_izg" type="range" min="-40" max="100" step="0.5"></label>' +
-        '<label>IZG wind <b id="v_wind"></b><input id="s_wind" type="range" min="0" max="30" step="0.5"></label>' +
-        '<label>Clear sky <b id="v_clr"></b><input id="s_clr" type="range" min="0" max="100" step="5"></label>' +
+        '<div id="areaRange" class="row"></div>' +
+        '<details><summary>What-if inputs</summary>' + wi('tmax') + wi('tmin') +
         '<label>IZG day range <b id="v_dtr"></b><input id="s_dtr" type="range" min="9" max="108" step="1"></label>' +
-        '<button id="reset" type="button">Reset to latest</button><div id="warn"></div></details>';
+        '<button id="reset" type="button">Reset to latest</button></details>' +
+        '<details><summary>Model fit &amp; equation</summary><div id="fitbox"></div></details></details><div id="fit" class="row"></div>';
       L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
       return d;
     };
-    panel.addTo(map);
+    panel.addTo(A.map);
 
     function syncSliders() {
-      const i = state[state.target];
-      $('#s_izg').value = i.izgF; $('#s_wind').value = i.wind * MPH_PER_KT; $('#s_clr').value = Math.round(i.clr * 100); $('#s_dtr').value = Math.round(state.dtrF);
-      $('#v_izg').textContent = i.izgF.toFixed(1) + ' °F'; $('#v_wind').textContent = (i.wind * MPH_PER_KT).toFixed(1) + ' mph';
-      $('#v_clr').textContent = Math.round(i.clr * 100) + '%'; $('#v_dtr').textContent = Math.round(state.dtrF) + ' °F';
+      ['tmax', 'tmin'].forEach(function (t) {
+        const i = state[t];
+        $('#s_izg_' + t).value = i.izgF; $('#s_wind_' + t).value = i.wind * MPH_PER_KT; $('#s_clr_' + t).value = Math.round(i.clr * 100);
+        $('#v_izg_' + t).textContent = i.izgF.toFixed(1) + ' °F'; $('#v_wind_' + t).textContent = (i.wind * MPH_PER_KT).toFixed(1) + ' mph'; $('#v_clr_' + t).textContent = Math.round(i.clr * 100) + '%';
+      });
+      $('#s_dtr').value = Math.round(state.dtrF); $('#v_dtr').textContent = Math.round(state.dtrF) + ' °F';
     }
     function drawWarn() {
-      const i = state[state.target], w = [], tr = (TR.wind_kt || {})[state.target], dtrC = state.dtrF / 1.8, td = TR.dtr_c;
-      if (tr && (i.wind < tr[0] - 0.01 || i.wind > tr[1] + 0.01)) w.push('wind outside training range (' + (tr[0] * MPH_PER_KT).toFixed(1) + '–' + (tr[1] * MPH_PER_KT).toFixed(1) + ' mph)');
-      if (td && (dtrC < td[0] - 0.01 || dtrC > td[1] + 0.01)) w.push('day range outside training range (' + Math.round(td[0] * 1.8) + '–' + Math.round(td[1] * 1.8) + ' °F)');
-      $('#warn').textContent = w.length ? '⚠ ' + w.join('; ') + ' — extrapolating' : '';
+      ['tmax', 'tmin'].forEach(function (t) {
+        const i = state[t], w = [], tr = (TR.wind_kt || {})[t], dtrC = state.dtrF / 1.8, td = TR.dtr_c;
+        if (tr && (i.wind < tr[0] - 0.01 || i.wind > tr[1] + 0.01)) w.push('wind outside training range (' + (tr[0] * MPH_PER_KT).toFixed(1) + '–' + (tr[1] * MPH_PER_KT).toFixed(1) + ' mph)');
+        if (td && (dtrC < td[0] - 0.01 || dtrC > td[1] + 0.01)) w.push('day range outside training range (' + Math.round(td[0] * 1.8) + '–' + Math.round(td[1] * 1.8) + ' °F)');
+        $('#warn_' + t).textContent = w.length ? '⚠ ' + w.join('; ') + ' — extrapolating' : '';
+      });
     }
     function bind(id, fn) { $(id).addEventListener('input', function (e) { fn(parseFloat(e.target.value)); syncSliders(); schedule(); }); }
-    bind('#s_izg', function (v) { state[state.target].izgF = v; });
-    bind('#s_wind', function (v) { state[state.target].wind = v / MPH_PER_KT; });
-    bind('#s_clr', function (v) { state[state.target].clr = v / 100; });
-    bind('#s_dtr', function (v) { state.dtrF = v; });
-    $('#op').addEventListener('input', function (e) { state.opacity = e.target.value / 100; grid.setOpacity(state.opacity); });
-    $('#dim').addEventListener('change', function (e) { state.dim = e.target.checked; grid.redraw(); });
-    $('#stretch').addEventListener('change', function (e) { state.stretch = e.target.checked; recompute(); });
-    document.querySelectorAll('input[name=tgt]').forEach(function (el) { el.addEventListener('change', function () { state.target = el.value; syncSliders(); recompute(); }); });
-    $('#reset').addEventListener('click', function () {
-      state.dtrF = defaults.dtrF; state.tmax = Object.assign({}, defaults.tmax); state.tmin = Object.assign({}, defaults.tmin); syncSliders(); recompute();
+    ['tmax', 'tmin'].forEach(function (t) {
+      bind('#s_izg_' + t, function (v) { state[t].izgF = v; }); bind('#s_wind_' + t, function (v) { state[t].wind = v / MPH_PER_KT; }); bind('#s_clr_' + t, function (v) { state[t].clr = v / 100; });
     });
+    bind('#s_dtr', function (v) { state.dtrF = v; });
+    $('#op').addEventListener('input', function (e) { state.opacity = e.target.value / 100; prods.forEach(function (p) { p.grid.setOpacity(state.opacity); }); });
+    $('#ct').addEventListener('input', function (e) { state.contrast = parseFloat(e.target.value); $('#v_ct').textContent = '×' + state.contrast.toFixed(1); schedule(); });
+    $('#dim').addEventListener('change', function (e) { state.dim = e.target.checked; prods.forEach(function (p) { p.grid.redraw(); }); });
+    $('#reset').addEventListener('click', function () { state.dtrF = defaults.dtrF; state.tmax = Object.assign({}, defaults.tmax); state.tmin = Object.assign({}, defaults.tmin); syncSliders(); recompute(); });
 
     syncSliders(); recompute();
-    if (window.innerWidth < 700) $('#legend').classList.add('compact');
-    window.__map = { map: map, state: state, P: P, cur: cur, meta: meta, grid: grid, recompute: recompute, E: E, 
-      expectedColor: function (ll) {            // colour the tile renderer should have painted at this point (used by tests)
+    if (window.innerWidth < 800) $('#legend').classList.add('compact');
+    window.addEventListener('resize', function () { prods.forEach(function (p) { p.map.invalidateSize(); }); });
+    setTimeout(function () { prods.forEach(function (p) { p.map.invalidateSize(); }); B.map.setView(A.map.getCenter(), A.map.getZoom(), { animate: false }); }, 50);
+    window.__maps = { A: A, B: B, state: state, shared: shared, P: P, meta: meta, E: E, recompute: recompute,
+      expectedColor: function (p, ll) {            // colour the tile renderer should have painted at this point (used by tests)
         const idx = cellAt(ll); if (idx < 0) return null;
-        const o = E.cellValue(P, cur.C, cur.refC, idx), u = cur.mean + (o.vF - cur.mean) * cur.k, li = E.lutIndex(u);
-        const v = (state.dim && !o.inTrain) ? cur.lut.dim[li] : cur.lut.on[li];
+        const o = E.cellValue(P, p.cur.C, p.cur.refC, idx), u = shared.mean + (o.vF - shared.mean) * shared.k, li = E.lutIndex(u);
+        const v = (state.dim && !o.inTrain) ? shared.lut.dim[li] : shared.lut.on[li];
         return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, v >>> 24];
       } };
   }

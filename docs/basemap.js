@@ -22,7 +22,8 @@
     return { a: a, u0: u0, u1: u1, v0: v0, v1: v1 };
   };
 
-  const BM = window.BM = { data: null, map: null, cv: null, opt: { lines: true, labels: true, roads: true }, onReady: null };
+  const BM = window.BM = { data: null, instances: [] };          // data (and roads) are shared; each map gets its own canvas through BM.attach(map)
+  BM.redrawAll = function () { BM.instances.forEach(function (i) { i.redraw(); }); };
   BM.load = function (url) {
     return fetch(url).then(function (r) { if (!r.ok) throw new Error('basemap.json ' + r.status); return r.json(); }).then(function (d) {
       const pt = function (lat, lon) { return [(lon + 180) / 360, mercY(lat)]; };
@@ -32,12 +33,12 @@
         regions: d.regions.map(function (p) { return { name: p[0], p: pt(p[1], p[2]) }; }),
         water: d.water.map(function (p) { return { name: p[0], p: pt(p[1], p[2]), z: p[3], size: p[4] }; })
       };
-      BM.redraw();
+      BM.redrawAll();
     });
   };
 
-  function geom(c, pad) {
-    const map = BM.map, size = map.getSize(), px = Math.round(size.x * pad), py = Math.round(size.y * pad), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  function geom(map, c, pad) {
+    const size = map.getSize(), px = Math.round(size.x * pad), py = Math.round(size.y * pad), dpr = Math.min(window.devicePixelRatio || 1, 2);
     const W = size.x + 2 * px, H = size.y + 2 * py, tl = map.containerPointToLayerPoint([-px, -py]);
     c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.width = W + 'px'; c.style.height = H + 'px';
     L.DomUtil.setPosition(c, tl);
@@ -122,7 +123,7 @@
   BM.roads = [];
   BM.loadRoads = function (urlMajor, urlMinor) {
     // The files only exist after the "Build roads" step has run once; if they are missing the page simply has no road layer.
-    const one = function (u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); }).then(function (j) { BM.roads = BM.roads.concat(decodeRoads(j)); BM.roadsLoaded = true; BM.redraw(); }).catch(function () { }); };
+    const one = function (u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); }).then(function (j) { BM.roads = BM.roads.concat(decodeRoads(j)); BM.roadsLoaded = true; BM.redrawAll(); }).catch(function () { }); };
     return Promise.all([one(urlMajor), one(urlMinor)]);
   };
 
@@ -221,32 +222,33 @@
   }
 
   let queued = false;
-  BM.redraw = function () {
-    if (!BM.map || !BM.cv || queued) return; queued = true;
-    requestAnimationFrame(function () {
-      queued = false; const g = geom(BM.cv, 0.25), boxes = [];
-      if (BM.opt.roads && BM.roads.length) drawRoads(g);
-      if (BM.data && BM.opt.lines) lines(g);
-      if (BM.data && BM.opt.labels) labels(g, boxes);
-      if (BM.opt.roads && BM.roads.length) annotateRoads(g, boxes);
-      const o = BM.map.layerPointToContainerPoint(L.DomUtil.getPosition(BM.cv));
-      BM.boxes = boxes.map(function (r) { return [r[0] + o.x, r[1] + o.y, r[2] + o.x, r[3] + o.y]; });          // where names and shields are, in screen pixels, so the cell values keep clear of them
-      if (BM.onDraw) BM.onDraw();
-    });
-  };
-  /* a Leaflet layer per feature group, so each appears in the layers control with its own tick box */
-  BM.layer = function (key) {
-    return L.Layer.extend({
-      onAdd: function (map) {
-        if (!BM.map) {
-          BM.map = map;
-          if (!map.getPane('bnd')) { const p = map.createPane('bnd'); p.style.zIndex = 450; p.style.pointerEvents = 'none'; }
-          BM.cv = document.createElement('canvas'); BM.cv.style.position = 'absolute'; BM.cv.style.pointerEvents = 'none'; map.getPane('bnd').appendChild(BM.cv);
-          map.on('moveend resize zoomend', BM.redraw);
-        }
-        BM.opt[key] = true; BM.redraw();
-      },
-      onRemove: function () { BM.opt[key] = false; BM.redraw(); }
-    });
+  /* one instance per map: its own canvas and its own layer switches */
+  BM.attach = function (map) {
+    const inst = { map: map, cv: null, opt: { lines: true, labels: true, roads: true }, queued: false };
+    inst.redraw = function () {
+      if (!inst.cv || inst.queued) return; inst.queued = true;
+      requestAnimationFrame(function () {
+        inst.queued = false; const g = geom(map, inst.cv, 0.25), boxes = [];
+        if (inst.opt.roads && BM.roads.length) drawRoads(g);
+        if (BM.data && inst.opt.lines) lines(g);
+        if (BM.data && inst.opt.labels) labels(g, boxes);
+        if (inst.opt.roads && BM.roads.length) annotateRoads(g, boxes);
+      });
+    };
+    inst.layer = function (key) {
+      return L.Layer.extend({
+        onAdd: function () {
+          if (!inst.cv) {
+            if (!map.getPane('bnd')) { const p = map.createPane('bnd'); p.style.zIndex = 450; p.style.pointerEvents = 'none'; }
+            inst.cv = document.createElement('canvas'); inst.cv.style.position = 'absolute'; inst.cv.style.pointerEvents = 'none'; map.getPane('bnd').appendChild(inst.cv);
+            map.on('moveend resize zoomend', inst.redraw);
+          }
+          inst.opt[key] = true; inst.redraw();
+        },
+        onRemove: function () { inst.opt[key] = false; inst.redraw(); }
+      });
+    };
+    BM.instances.push(inst);
+    return inst;
   };
 })();

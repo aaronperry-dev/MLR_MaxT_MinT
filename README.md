@@ -28,10 +28,11 @@ Boundaries and names (layers control): state / county lines and place names are 
 vector approach as the RRFS+HRRR Winter Weather Blender Tool (line hierarchy with casings, collision-free halo labels, names filtered by zoom).
 The data is that repo's basemap.json (Natural Earth, GeoNames, Census) cropped to this region. "Town lines" are the Census TIGERweb WMS (lines only).
 
-Display: all units are imperial (°F, ft, mph, mi). The temperature is colored continuously with the WPC ramp (no 1 °F or 5 °F banding), the
-cell value shows in a tooltip next to the cursor (tap on a phone), and "Exaggerate small
-differences" stretches the colors about the area mean when you want to see subtle terrain effects (the legend still shows real °F).
-"Model fit & equation" in the panel lists R² (cross-validated and in-sample), the typical error, and the fitted equation.
+Display: Tmax (left) and Tmin (right) are shown side by side (stacked on a phone). They pan, zoom and hover together: the other map shows a ring at the
+same spot with its own value, and the basemap / layer choices apply to both. Both maps use ONE color scale: the WPC ramp, continuous (no banding), mapped to
+absolute °F, with a single shared legend, so the same temperature is the same color on both. "Color contrast" (default ×1) stretches that scale about its
+middle, equally on both, when you want to see subtle terrain effects (the legend still shows real °F). The cell value shows in a tooltip next to the cursor
+(tap on a phone). "Model fit & equation" lists R² (cross-validated and in-sample), the typical error and both fitted equations. All units are imperial.
 The model is trained on 24 stations from 270 to 1,900 ft. Above 1,919 ft (about 2 % of this domain) it extrapolates; there is an optional
 "Fade" checkbox for that, off by default, and the cell readout flags those cells.
 
