@@ -1,9 +1,11 @@
 {
  "date": "2026-12-15",
- "partial_day": true,
- "generated_utc": "2026-12-16 04:24Z",
+ "partial_day": false,
+ "generated_utc": "2026-12-16 07:03Z",
  "doy": 349,
  "izg": {
+  "tmax_c": 15.56,
+  "tmax_f": 60.0,
   "tmin_c": 12.78,
   "tmin_f": 55.0
  },
@@ -11,8 +13,8 @@
   "dtr_c": 5.56,
   "dtr_source": "iem_daily",
   "tmax": {
-   "wind_kt": 4.5,
-   "clear_frac": 0.75
+   "wind_kt": 0.4,
+   "clear_frac": 0.49
   },
   "tmin": {
    "wind_kt": 2.4,
@@ -20,8 +22,8 @@
   }
  },
  "tmax": {
-  "status": "forecast",
-  "typical_error_f": 5.9
+  "status": "ok",
+  "typical_error_f": 2.7
  },
  "tmin": {
   "status": "ok",
@@ -110,15 +112,6 @@
    5.0,
    25.0
   ]
- },
- "forecast": {
-  "date": "2026-12-15",
-  "valid": "2026-12-15 12Z",
-  "maxt_f": 66.4,
-  "izg_tmax_f": 59.1,
-  "rmse_f": 5.3,
-  "wind_kt": 4.5,
-  "clear_frac": 0.75
  },
  "sounding": {
   "station": "KGYX",
