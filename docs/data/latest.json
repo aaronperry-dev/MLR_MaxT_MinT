@@ -1,14 +1,14 @@
 {
  "date": "2026-12-24",
  "partial_day": true,
- "generated_utc": "2026-12-24 16:36Z",
+ "generated_utc": "2026-12-24 20:02Z",
  "doy": 358,
  "izg": {
   "tmin_c": 0.56,
   "tmin_f": 33.0
  },
  "inputs": {
-  "dtr_c": 12.22,
+  "dtr_c": 13.89,
   "dtr_source": "iem_daily",
   "tmax": {
    "wind_kt": 4.5,
@@ -218,12 +218,6 @@
   ],
   "a": 585.0,
   "b": 1000.0
- },
- "anchor": {
-  "station": "MWN",
-  "z_m": 1911.8,
-  "tmin_c": 2.0,
-  "valid": "2026-12-24 08-12Z"
  },
  "notes": [
   "Terrain-adjusted estimate relative to IZG, not a measurement.",
