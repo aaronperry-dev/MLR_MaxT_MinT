@@ -1,14 +1,14 @@
 {
  "date": "2026-12-25",
  "partial_day": true,
- "generated_utc": "2026-12-25 16:39Z",
+ "generated_utc": "2026-12-25 19:57Z",
  "doy": 359,
  "izg": {
   "tmin_c": 7.78,
   "tmin_f": 46.0
  },
  "inputs": {
-  "dtr_c": 12.22,
+  "dtr_c": 13.33,
   "dtr_source": "iem_daily",
   "tmax": {
    "wind_kt": 4.5,
