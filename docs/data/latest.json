@@ -1,15 +1,15 @@
 {
  "date": "2027-01-01",
  "partial_day": true,
- "generated_utc": "2027-01-01 17:34Z",
+ "generated_utc": "2027-01-01 21:23Z",
  "doy": 1,
  "izg": {
   "tmin_c": -11.67,
   "tmin_f": 11.0
  },
  "inputs": {
-  "dtr_c": 14.5,
-  "dtr_source": "forecast",
+  "dtr_c": 15.0,
+  "dtr_source": "metar_fallback",
   "tmax": {
    "wind_kt": 4.5,
    "clear_frac": 0.75
